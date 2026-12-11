@@ -1,0 +1,5 @@
+# Lab: the local-env default (512Mi) is too small for the master: it was OOMKilled 3 times in
+# 48 minutes (rule engine with ~8,500 rules + API + cluster sync, during dashboard use).
+- op: replace
+  path: /spec/template/spec/containers/0/resources/limits/memory
+  value: 1Gi

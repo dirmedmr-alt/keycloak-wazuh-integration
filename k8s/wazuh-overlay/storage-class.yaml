@@ -1,0 +1,7 @@
+# Local cluster (Docker Desktop / kind) provisioner. In production use your cluster's provisioner.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: wazuh-storage
+provisioner: rancher.io/local-path
+volumeBindingMode: WaitForFirstConsumer

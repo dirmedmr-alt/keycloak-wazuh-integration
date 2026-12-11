@@ -1,0 +1,161 @@
+<!--
+  Linux server (Ubuntu) rules. Custom rule IDs 100600-100699.
+  Install: /var/ossec/etc/rules/0600-linux_server_rules.xml (master and workers).
+  Needs the centralized agent configuration ruleset/agent/agent.conf (real-time file
+  monitoring of the paths below, and the "listening ports" command).
+
+  These rules sit on top of Wazuh's built-in rules and add what those miss or rate too low.
+  Built-in rules this pack relies on (not repeated here):
+    5715 SSH login success, 5760 SSH wrong password, 5710 SSH unknown user,
+    5763 SSH brute force, 40112 failures followed by a success, 5402 sudo, 5401 sudo wrong
+    password, 5405 user not in sudoers, 5902/5901/5903 user/group added/deleted,
+    2902/2903 package installed/removed, 550/554/553 file changed/added/deleted.
+-->
+
+<group name="linux_server,">
+
+  <!-- ===== SSH and sign-ins ===== -->
+
+  <rule id="100601" level="10">
+    <if_sid>5760, 5716</if_sid>
+    <user>^root$</user>
+    <description>Linux: SSH password login attempt as root from $(srcip) (root may only use keys).</description>
+    <mitre><id>T1110</id><id>T1078.003</id></mitre>
+    <group>authentication_failed,pci_dss_10.2.4,pci_dss_10.2.5,</group>
+  </rule>
+
+  <rule id="100602" level="12">
+    <if_sid>5715</if_sid>
+    <user>^root$</user>
+    <description>Linux: SSH login as root succeeded from $(srcip).</description>
+    <mitre><id>T1078.003</id></mitre>
+    <group>authentication_success,pci_dss_10.2.2,pci_dss_10.2.5,</group>
+  </rule>
+
+  <rule id="100603" level="10">
+    <if_sid>550, 554</if_sid>
+    <field name="file" type="pcre2">authorized_keys$</field>
+    <description>Linux: SSH key added or changed: $(file).</description>
+    <mitre><id>T1098.004</id></mitre>
+    <group>account_changed,pci_dss_10.2.5,</group>
+  </rule>
+
+  <!-- ===== Privilege escalation ===== -->
+
+  <rule id="100610" level="8">
+    <if_sid>5402</if_sid>
+    <regex type="pcre2">COMMAND=\S*/(su|bash|sh|dash|zsh)(\s|$)</regex>
+    <description>Linux: $(srcuser) opened a root shell with sudo.</description>
+    <mitre><id>T1548.003</id></mitre>
+    <group>privilege_escalation,pci_dss_10.2.2,</group>
+  </rule>
+
+  <rule id="100611" level="10" frequency="3" timeframe="120">
+    <if_matched_sid>5401</if_matched_sid>
+    <same_location />
+    <description>Linux: 3 wrong sudo passwords in 2 minutes on this host.</description>
+    <mitre><id>T1110</id><id>T1548.003</id></mitre>
+    <group>authentication_failures,pci_dss_10.2.4,</group>
+  </rule>
+
+  <rule id="100612" level="10">
+    <if_sid>2947</if_sid>
+    <description>Linux: user added to the sudo group (administrator rights).</description>
+    <mitre><id>T1098</id></mitre>
+    <group>privilege_escalation,account_changed,pci_dss_10.2.5,</group>
+  </rule>
+
+  <rule id="100613" level="10">
+    <if_sid>550, 553, 554</if_sid>
+    <field name="file" type="pcre2">^/etc/sudoers</field>
+    <description>Linux: sudo rules changed: $(file).</description>
+    <mitre><id>T1548.003</id></mitre>
+    <group>privilege_escalation,config_changed,pci_dss_10.2.7,</group>
+  </rule>
+
+  <rule id="100614" level="8">
+    <if_sid>5402</if_sid>
+    <regex type="pcre2">COMMAND=\S*/(chpasswd|passwd)(\s|$)</regex>
+    <description>Linux: $(srcuser) changed a password with sudo.</description>
+    <mitre><id>T1098</id></mitre>
+    <group>account_changed,pci_dss_8.2,</group>
+  </rule>
+
+  <!-- ===== Accounts and critical files ===== -->
+
+  <rule id="100620" level="12">
+    <if_sid>5902</if_sid>
+    <match>UID=0,</match>
+    <description>Linux: user with UID 0 created (a second root account).</description>
+    <mitre><id>T1136.001</id></mitre>
+    <group>account_changed,privilege_escalation,pci_dss_8.1.2,</group>
+  </rule>
+
+  <rule id="100621" level="8">
+    <if_sid>550</if_sid>
+    <field name="file" type="pcre2">^/etc/(passwd|shadow|group|gshadow)$</field>
+    <description>Linux: account database changed: $(file) (users, groups or passwords).</description>
+    <mitre><id>T1098</id></mitre>
+    <group>account_changed,pci_dss_8.1.2,pci_dss_10.2.5,</group>
+  </rule>
+
+  <rule id="100622" level="10">
+    <if_sid>550, 554</if_sid>
+    <field name="file" type="pcre2">^/etc/crontab$|^/etc/cron\.|^/var/spool/cron/</field>
+    <description>Linux: scheduled task (cron) added or changed: $(file).</description>
+    <mitre><id>T1053.003</id></mitre>
+    <group>persistence,config_changed,</group>
+  </rule>
+
+  <rule id="100623" level="10">
+    <if_sid>550, 554</if_sid>
+    <field name="file" type="pcre2">^/etc/systemd/system/</field>
+    <description>Linux: systemd service added or changed: $(file).</description>
+    <mitre><id>T1543.002</id></mitre>
+    <group>persistence,config_changed,</group>
+  </rule>
+
+  <rule id="100624" level="10">
+    <if_sid>550, 553, 554</if_sid>
+    <field name="file" type="pcre2">^/etc/ssh/sshd_config</field>
+    <description>Linux: SSH server configuration changed: $(file).</description>
+    <mitre><id>T1098</id></mitre>
+    <group>config_changed,pci_dss_10.2.7,</group>
+  </rule>
+
+  <!-- ===== Software and network ===== -->
+
+  <rule id="100630" level="10">
+    <if_sid>2902</if_sid>
+    <regex type="pcre2">installed (nmap|ncat|netcat-traditional|socat|hydra|john|hashcat|masscan|sqlmap|nikto|aircrack-ng|tcpdump|tshark|wireshark|ettercap-\S+|responder|metasploit-\S+):</regex>
+    <description>Linux: network or password-cracking tool installed.</description>
+    <mitre><id>T1588.002</id></mitre>
+    <group>software_installed,</group>
+  </rule>
+
+  <rule id="100640" level="8">
+    <if_sid>530</if_sid>
+    <match>^ossec: output: 'listening ports'</match>
+    <check_diff />
+    <description>Linux: listening ports changed (a port was opened or closed).</description>
+    <mitre><id>T1571</id></mitre>
+    <group>network,</group>
+  </rule>
+
+  <rule id="100641" level="8">
+    <if_sid>5402</if_sid>
+    <regex type="pcre2">COMMAND=\S*/ufw\s+(allow|deny|reject|limit|delete|insert|disable|reset|default)</regex>
+    <description>Linux: $(srcuser) changed the firewall (ufw) with sudo.</description>
+    <mitre><id>T1562.004</id></mitre>
+    <group>firewall,config_changed,pci_dss_1.1.1,</group>
+  </rule>
+
+  <rule id="100642" level="8">
+    <if_sid>550, 553, 554</if_sid>
+    <field name="file" type="pcre2">^/etc/ufw/</field>
+    <description>Linux: firewall (ufw) rules file changed: $(file).</description>
+    <mitre><id>T1562.004</id></mitre>
+    <group>firewall,config_changed,</group>
+  </rule>
+
+</group>

@@ -1,0 +1,40 @@
+# Wazuh on Kubernetes + Keycloak event collection.
+# Base = official wazuh-kubernetes v4.14.11 (local-env variant here; use envs/eks or
+# your own env in production). This overlay only ADDS:
+#   - a syslog (TCP 514) listener on the Wazuh workers      -> worker.conf
+#   - Service wazuh-syslog, for Keycloak to send its events -> wazuh-syslog-svc.yaml
+#   - the Keycloak decoders + rules, mounted on master+workers -> ../../ruleset
+#   - the Linux server rules (master+workers) and agent.conf (master) -> ../../ruleset
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../wazuh-kubernetes/envs/local-env
+  - ../../ruleset
+  - wazuh-syslog-svc.yaml
+configMapGenerator:
+  - name: wazuh-conf
+    namespace: wazuh
+    behavior: merge
+    files:
+      - worker.conf
+      # Copy of upstream master.conf; only change: vulnerability-detection off
+      # (its CVE feed download is 10+ GB and filled the lab disk). Same change in worker.conf.
+      - master.conf
+patches:
+  - path: storage-class.yaml
+  - path: keycloak-ruleset-mounts.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-master}
+  - path: keycloak-ruleset-mounts.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-worker}
+  - path: indexer-initcontainers-pull.yaml
+    target: {kind: StatefulSet, name: wazuh-indexer}
+  # Linux server rules (master + workers) and the agent configuration (master)
+  - path: linux-ruleset-mounts.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-master}
+  - path: linux-ruleset-mounts.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-worker}
+  - path: linux-agentconf-mount.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-master}
+  # Lab: master memory 512Mi -> 1Gi (it was OOMKilled)
+  - path: manager-master-memory.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-master}

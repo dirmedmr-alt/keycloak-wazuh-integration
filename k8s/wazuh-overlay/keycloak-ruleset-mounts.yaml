@@ -1,0 +1,22 @@
+# Copies the Keycloak decoder + rule files into /var/ossec/etc at pod start
+# (the Wazuh image copies everything under /wazuh-config-mount into /var/ossec).
+- op: add
+  path: /spec/template/spec/volumes/-
+  value:
+    name: keycloak-ruleset
+    configMap:
+      name: keycloak-wazuh-ruleset
+- op: add
+  path: /spec/template/spec/containers/0/volumeMounts/-
+  value:
+    name: keycloak-ruleset
+    mountPath: /wazuh-config-mount/etc/decoders/0590-keycloak_decoders.xml
+    subPath: 0590-keycloak_decoders.xml
+    readOnly: true
+- op: add
+  path: /spec/template/spec/containers/0/volumeMounts/-
+  value:
+    name: keycloak-ruleset
+    mountPath: /wazuh-config-mount/etc/rules/0590-keycloak_rules.xml
+    subPath: 0590-keycloak_rules.xml
+    readOnly: true

@@ -1,0 +1,13 @@
+k8s/wazuh-kubernetes/wazuh/certs/**/*.pem
+k8s/wazuh-kubernetes/wazuh/certs/**/*.csr
+k8s/wazuh-kubernetes/wazuh/certs/**/*.srl
+
+# macOS
+.DS_Store
+
+# Organisation-specific runbooks and their handover copies: never publish
+runbook/
+wip/
+
+# Local working notes (machine- and organisation-specific): never publish
+CLAUDE.md

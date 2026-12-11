@@ -1,0 +1,9 @@
+# Lab tweak: upstream uses "busybox" (= :latest, so pullPolicy Always) for the indexer's
+# two init containers. On a slow connection the pod hangs re-checking that image on every
+# start. Use the local copy if it is already there.
+- op: add
+  path: /spec/template/spec/initContainers/0/imagePullPolicy
+  value: IfNotPresent
+- op: add
+  path: /spec/template/spec/initContainers/1/imagePullPolicy
+  value: IfNotPresent

@@ -1,0 +1,14 @@
+# Copies the Linux server rules into /var/ossec/etc/rules at pod start (master + workers).
+- op: add
+  path: /spec/template/spec/volumes/-
+  value:
+    name: linux-ruleset
+    configMap:
+      name: linux-server-ruleset
+- op: add
+  path: /spec/template/spec/containers/0/volumeMounts/-
+  value:
+    name: linux-ruleset
+    mountPath: /wazuh-config-mount/etc/rules/0600-linux_server_rules.xml
+    subPath: 0600-linux_server_rules.xml
+    readOnly: true

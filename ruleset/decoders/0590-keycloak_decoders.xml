@@ -1,0 +1,114 @@
+<!--
+  Keycloak events -> Wazuh decoders.
+
+  Matches the lines Keycloak's "jboss-logging" event listener writes under the
+  org.keycloak.events logger, in both formats:
+    Keycloak 24+   type="LOGIN", realmId="...", ipAddress="1.2.3.4", username="alice"
+    older          type=LOGIN, realmId=..., ipAddress=1.2.3.4, username=alice
+  Works whether the line comes from keycloak.log, the console, or syslog,
+  because the parent decoder looks for "[org.keycloak.events]" anywhere.
+
+  The children share one name ("sibling decoders"), so each one extracts its
+  field independently and field order in the line does not matter.
+
+  Install: /var/ossec/etc/decoders/0590-keycloak_decoders.xml
+-->
+
+<decoder name="keycloak">
+  <prematch type="pcre2">\[org\.keycloak\.events\]</prematch>
+</decoder>
+
+<!-- Login / user events -->
+<decoder name="keycloak-fields">
+  <parent>keycloak</parent>
+  <regex type="pcre2">\]\s+\([^)]*\)\s+type="?([A-Z_]+)</regex>
+  <order>keycloak.type</order>
+</decoder>
+
+<!-- Admin events -->
+<decoder name="keycloak-fields">
+  <parent>keycloak</parent>
+  <regex type="pcre2">\boperationType="?([A-Z_]+)</regex>
+  <order>keycloak.operation</order>
+</decoder>
+
+<decoder name="keycloak-fields">
+  <parent>keycloak</parent>
+  <regex type="pcre2">\bresourceType="?([A-Z_]+)</regex>
+  <order>keycloak.resource_type</order>
+</decoder>
+
+<decoder name="keycloak-fields">
+  <parent>keycloak</parent>
+  <regex type="pcre2">\bresourcePath="?([^",]+)</regex>
+  <order>keycloak.resource_path</order>
+</decoder>
+
+<!-- Common fields -->
+<decoder name="keycloak-fields">
+  <parent>keycloak</parent>
+  <regex type="pcre2">\brealmName="?([^",]+)</regex>
+  <order>keycloak.realm</order>
+</decoder>
+
+<decoder name="keycloak-fields">
+  <parent>keycloak</parent>
+  <regex type="pcre2">\brealmId="?([^",]+)</regex>
+  <order>keycloak.realm_id</order>
+</decoder>
+
+<decoder name="keycloak-fields">
+  <parent>keycloak</parent>
+  <regex type="pcre2">\bclientId="?([^",]+)</regex>
+  <order>keycloak.client</order>
+</decoder>
+
+<decoder name="keycloak-fields">
+  <parent>keycloak</parent>
+  <regex type="pcre2">\buserId="?([^",]+)</regex>
+  <order>keycloak.user_id</order>
+</decoder>
+
+<decoder name="keycloak-fields">
+  <parent>keycloak</parent>
+  <regex type="pcre2">\bsessionId="?([^",]+)</regex>
+  <order>keycloak.session_id</order>
+</decoder>
+
+<!-- srcip / dstuser use Wazuh's standard names so built-in options
+     (same_srcip, active response, GeoIP) work on them. -->
+<decoder name="keycloak-fields">
+  <parent>keycloak</parent>
+  <regex type="pcre2">\bipAddress="?([^",]+)</regex>
+  <order>srcip</order>
+</decoder>
+
+<decoder name="keycloak-fields">
+  <parent>keycloak</parent>
+  <regex type="pcre2">\busername="?([^",]+)</regex>
+  <order>dstuser</order>
+</decoder>
+
+<decoder name="keycloak-fields">
+  <parent>keycloak</parent>
+  <regex type="pcre2">\berror="?([^",]+)</regex>
+  <order>keycloak.error</order>
+</decoder>
+
+<decoder name="keycloak-fields">
+  <parent>keycloak</parent>
+  <regex type="pcre2">\bauth_method="?([^",]+)</regex>
+  <order>keycloak.auth_method</order>
+</decoder>
+
+<decoder name="keycloak-fields">
+  <parent>keycloak</parent>
+  <regex type="pcre2">\bgrant_type="?([^",]+)</regex>
+  <order>keycloak.grant_type</order>
+</decoder>
+
+<decoder name="keycloak-fields">
+  <parent>keycloak</parent>
+  <regex type="pcre2">\bimpersonator="?([^",]+)</regex>
+  <order>keycloak.impersonator</order>
+</decoder>

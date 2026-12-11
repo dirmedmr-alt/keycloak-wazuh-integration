@@ -1,0 +1,14 @@
+# Keycloak decoders + rules as a ConfigMap in the wazuh namespace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: wazuh
+configMapGenerator:
+  - name: keycloak-wazuh-ruleset
+    files:
+      - decoders/0590-keycloak_decoders.xml
+      - rules/0590-keycloak_rules.xml
+  # Linux server (Ubuntu agents): rules + centralized agent configuration
+  - name: linux-server-ruleset
+    files:
+      - rules/0600-linux_server_rules.xml
+      - agent/agent.conf

@@ -1,0 +1,155 @@
+<!--
+  Keycloak events -> Wazuh rules.
+  Custom rule IDs 100500-100599.
+  Install: /var/ossec/etc/rules/0590-keycloak_rules.xml
+-->
+
+<group name="keycloak,sso,">
+
+  <!-- Base -->
+  <rule id="100500" level="0">
+    <decoded_as>keycloak</decoded_as>
+    <description>Keycloak event.</description>
+  </rule>
+
+  <!-- ===== Login / user events ===== -->
+
+  <rule id="100501" level="3">
+    <if_sid>100500</if_sid>
+    <field name="keycloak.type">^LOGIN$</field>
+    <description>Keycloak: login succeeded for $(dstuser) from $(srcip) (client $(keycloak.client)).</description>
+    <group>authentication_success,pci_dss_10.2.5,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,</group>
+  </rule>
+
+  <rule id="100502" level="5">
+    <if_sid>100500</if_sid>
+    <field name="keycloak.type">^LOGIN_ERROR$</field>
+    <description>Keycloak: login failed for $(dstuser) from $(srcip): $(keycloak.error).</description>
+    <group>authentication_failed,pci_dss_10.2.4,pci_dss_10.2.5,gdpr_IV_35.7.d,gdpr_IV_32.2,hipaa_164.312.b,nist_800_53_AU.14,nist_800_53_AC.7,</group>
+  </rule>
+
+  <rule id="100503" level="5">
+    <if_sid>100502</if_sid>
+    <field name="keycloak.error">^user_not_found$</field>
+    <description>Keycloak: login attempt with unknown user $(dstuser) from $(srcip).</description>
+    <group>authentication_failed,invalid_login,pci_dss_10.2.4,pci_dss_10.2.5,</group>
+  </rule>
+
+  <rule id="100504" level="8">
+    <if_sid>100502</if_sid>
+    <field name="keycloak.error">^user_temporarily_disabled$|^user_disabled$</field>
+    <description>Keycloak: login refused, account $(dstuser) is locked or disabled ($(keycloak.error)) from $(srcip).</description>
+    <group>authentication_failed,account_locked,pci_dss_10.2.4,pci_dss_8.1.6,</group>
+  </rule>
+
+  <rule id="100505" level="3">
+    <if_sid>100500</if_sid>
+    <field name="keycloak.type">^LOGOUT$</field>
+    <description>Keycloak: logout of user $(keycloak.user_id) (client $(keycloak.client)).</description>
+    <group>pci_dss_10.2.5,</group>
+  </rule>
+
+  <rule id="100506" level="5">
+    <if_sid>100500</if_sid>
+    <field name="keycloak.type">^CLIENT_LOGIN_ERROR$</field>
+    <description>Keycloak: client (service account) login failed for $(keycloak.client) from $(srcip): $(keycloak.error).</description>
+    <group>authentication_failed,pci_dss_10.2.4,</group>
+  </rule>
+
+  <rule id="100507" level="4">
+    <if_sid>100500</if_sid>
+    <field name="keycloak.type">_ERROR$</field>
+    <description>Keycloak: $(keycloak.type) for client $(keycloak.client) from $(srcip): $(keycloak.error).</description>
+  </rule>
+
+  <rule id="100508" level="10">
+    <if_sid>100500</if_sid>
+    <field name="keycloak.type">^IMPERSONATE$</field>
+    <description>Keycloak: $(keycloak.impersonator) impersonated user $(keycloak.user_id) from $(srcip).</description>
+    <group>privilege_escalation,pci_dss_10.2.2,</group>
+  </rule>
+
+  <rule id="100509" level="7">
+    <if_sid>100500</if_sid>
+    <field name="keycloak.type">^REMOVE_TOTP$|^REMOVE_CREDENTIAL$</field>
+    <description>Keycloak: MFA/credential removed for $(dstuser) from $(srcip).</description>
+    <group>pci_dss_8.3,</group>
+  </rule>
+
+  <rule id="100510" level="5">
+    <if_sid>100500</if_sid>
+    <field name="keycloak.type">^UPDATE_PASSWORD$|^RESET_PASSWORD$|^UPDATE_TOTP$|^UPDATE_CREDENTIAL$</field>
+    <description>Keycloak: $(keycloak.type) for $(dstuser) from $(srcip).</description>
+    <group>pci_dss_8.2,</group>
+  </rule>
+
+  <!-- The moment Keycloak's brute-force protection locks an account (Keycloak 26+).
+       100504 alerts on later sign-in attempts against the locked account. -->
+  <rule id="100511" level="8">
+    <if_sid>100500</if_sid>
+    <field name="keycloak.type">^USER_DISABLED_BY_TEMPORARY_LOCKOUT$|^USER_DISABLED_BY_PERMANENT_LOCKOUT$</field>
+    <description>Keycloak: account $(keycloak.user_id) locked by brute-force protection ($(keycloak.type)), last attempt from $(srcip).</description>
+    <mitre><id>T1110</id></mitre>
+    <group>authentication_failures,account_locked,pci_dss_8.1.6,pci_dss_10.2.4,</group>
+  </rule>
+
+  <!-- ===== Correlation ===== -->
+
+  <rule id="100520" level="10" frequency="8" timeframe="120">
+    <if_matched_sid>100502</if_matched_sid>
+    <same_srcip />
+    <description>Keycloak: brute force, 8+ failed logins from $(srcip) in 2 minutes.</description>
+    <mitre><id>T1110</id></mitre>
+    <group>authentication_failures,pci_dss_11.4,pci_dss_10.2.4,pci_dss_10.2.5,</group>
+  </rule>
+
+  <rule id="100521" level="10" frequency="8" timeframe="300">
+    <if_matched_sid>100502</if_matched_sid>
+    <same_user />
+    <description>Keycloak: 8+ failed logins for user $(dstuser) in 5 minutes (any source).</description>
+    <mitre><id>T1110</id></mitre>
+    <group>authentication_failures,pci_dss_10.2.4,pci_dss_10.2.5,</group>
+  </rule>
+
+  <rule id="100522" level="12" timeframe="600">
+    <if_sid>100501</if_sid>
+    <if_matched_sid>100520</if_matched_sid>
+    <same_srcip />
+    <description>Keycloak: successful login for $(dstuser) from $(srcip) after a brute force from the same address.</description>
+    <mitre><id>T1110</id><id>T1078</id></mitre>
+    <group>authentication_success,pci_dss_10.2.4,pci_dss_10.2.5,</group>
+  </rule>
+
+  <!-- ===== Admin events (realm "Save admin events" must be ON) ===== -->
+
+  <rule id="100530" level="3">
+    <if_sid>100500</if_sid>
+    <field name="keycloak.operation">\.+</field>
+    <description>Keycloak admin: $(keycloak.operation) $(keycloak.resource_type) $(keycloak.resource_path) by $(keycloak.user_id) from $(srcip).</description>
+    <group>pci_dss_10.2.7,</group>
+  </rule>
+
+  <rule id="100531" level="5">
+    <if_sid>100530</if_sid>
+    <field name="keycloak.resource_type">^USER$|^GROUP_MEMBERSHIP$|^GROUP$</field>
+    <description>Keycloak admin: $(keycloak.operation) $(keycloak.resource_type) $(keycloak.resource_path) by $(keycloak.user_id) from $(srcip).</description>
+    <group>account_changed,pci_dss_8.1.2,pci_dss_10.2.5,</group>
+  </rule>
+
+  <rule id="100532" level="8">
+    <if_sid>100530</if_sid>
+    <field name="keycloak.resource_type">^REALM_ROLE_MAPPING$|^CLIENT_ROLE_MAPPING$|^REALM_ROLE$|^CLIENT_ROLE$</field>
+    <description>Keycloak admin: role change, $(keycloak.operation) $(keycloak.resource_type) $(keycloak.resource_path) by $(keycloak.user_id) from $(srcip).</description>
+    <mitre><id>T1098</id></mitre>
+    <group>privilege_escalation,pci_dss_10.2.2,pci_dss_10.2.5,</group>
+  </rule>
+
+  <rule id="100533" level="8">
+    <if_sid>100530</if_sid>
+    <field name="keycloak.resource_type">^REALM$|^AUTH_FLOW$|^AUTH_EXECUTION$|^AUTH_EXECUTION_FLOW$|^AUTHENTICATOR_CONFIG$|^REQUIRED_ACTION$|^IDENTITY_PROVIDER$|^IDENTITY_PROVIDER_MAPPER$|^CLIENT$|^CLIENT_SCOPE$|^COMPONENT$</field>
+    <description>Keycloak admin: security configuration change, $(keycloak.operation) $(keycloak.resource_type) $(keycloak.resource_path) by $(keycloak.user_id) from $(srcip).</description>
+    <mitre><id>T1556</id></mitre>
+    <group>config_changed,pci_dss_10.2.7,</group>
+  </rule>
+
+</group>

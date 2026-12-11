@@ -1,0 +1,43 @@
+# Keycloak (codecentric/keycloakx chart 7.4.0) for the LOCAL LAB.
+# Only the "Wazuh: event logging" env block below is needed in production;
+# the rest (start-dev, embedded H2, admin/admin) is lab-only.
+image:
+  tag: "26.8.2"
+
+command:
+  - "/opt/keycloak/bin/kc.sh"
+  - "start-dev"          # lab only: no external DB, HTTP. Production keeps its own start command.
+
+http:
+  relativePath: "/"
+
+extraEnv: |
+  - name: KC_BOOTSTRAP_ADMIN_USERNAME          # lab only
+    value: admin
+  - name: KC_BOOTSTRAP_ADMIN_PASSWORD          # lab only
+    value: admin
+
+  # ---- Wazuh: event logging (copy this block to production) ----
+  # Send Keycloak's log to the Wazuh workers as syslog over UDP, keep the console log too.
+  # UDP, not TCP: Keycloak keeps writing into a dead TCP connection after a Wazuh worker restart.
+  - name: KC_LOG
+    value: console,syslog
+  - name: KC_LOG_SYSLOG_ENDPOINT
+    value: wazuh-syslog.wazuh.svc.cluster.local:514
+  - name: KC_LOG_SYSLOG_PROTOCOL
+    value: udp
+  - name: KC_LOG_SYSLOG_APP_NAME
+    value: keycloak
+  # Successful logins are logged at DEBUG by default (= not sent). Raise them to INFO.
+  - name: KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL
+    value: info
+  - name: KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__ERROR_LEVEL
+    value: warn
+  # ---------------------------------------------------------------
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 1Gi

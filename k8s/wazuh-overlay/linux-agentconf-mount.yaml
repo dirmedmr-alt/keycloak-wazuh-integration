@@ -1,0 +1,9 @@
+# Master only: the centralized agent configuration for agent group "default".
+# The master distributes it to the agents (through the workers).
+- op: add
+  path: /spec/template/spec/containers/0/volumeMounts/-
+  value:
+    name: linux-ruleset
+    mountPath: /wazuh-config-mount/etc/shared/default/agent.conf
+    subPath: agent.conf
+    readOnly: true

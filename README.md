@@ -40,7 +40,7 @@ malware, reverse shells and logins from threat-intel IPs open an IRIS case with 
 | `integrations/iris/` | Wazuh integration that creates IRIS alerts, and the automated playbooks (`playbooks.py`) |
 | `daily-summary/` | Daily summary email (CronJob): counts, top detections, latest critical alerts, CSV of high alerts |
 | `scripts/` | Keycloak setup and event generators |
-| `tests/`, `samples/` | `wazuh-logtest` checks with sample events |
+| `tests/`, `samples/` | `wazuh-logtest` checks with sample events; `validate-rules.sh` / `validate-config.sh` check rules and manager configurations before deploying |
 
 ## Install
 
@@ -49,7 +49,13 @@ malware, reverse shells and logins from threat-intel IPs open an IRIS case with 
 kubectl apply -k k8s/wazuh-overlay
 ```
 Before deploying a changed rules file, check it the way the managers will load it: a rules file that
-fails stops the rule engine on every manager. Note: Wazuh loads built-in and custom rule files
+fails stops the rule engine on every manager. Both checks run Wazuh's own `-t` tests in a throwaway pod
+from your manager image; nothing on the running managers is touched:
+```bash
+tests/validate-rules.sh ruleset/rules/0860-command_rules.xml wazuh            # one rules file
+DECODERS=ruleset/decoders/0710-malware_decoders.xml tests/validate-rules.sh ruleset/rules/0710-malware_rules.xml
+tests/validate-config.sh k8s/wazuh-overlay/worker.conf ruleset/rules ruleset/decoders wazuh   # whole config
+``` Note: Wazuh loads built-in and custom rule files
 **together in name order**; a rule whose parent (`if_sid`) is in a file loaded later is silently
 unlinked (only a warning 7617). The pack's file names (0590 … 0870) are chosen for that.
 

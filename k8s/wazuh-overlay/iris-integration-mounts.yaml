@@ -1,6 +1,7 @@
 # DFIR-IRIS integration on the managers (master + workers):
 # - the script, copied into /var/ossec/integrations at pod start (0755: run by wazuh-integratord)
 # - the IRIS API key (secret wazuh-iris, integrations/iris/setup.sh) at /run/secrets/iris/api-key
+# - the VirusTotal API key for the playbooks (secret wazuh-virustotal, optional) at /run/secrets/virustotal
 - op: add
   path: /spec/template/spec/volumes/-
   value:
@@ -16,6 +17,27 @@
       secretName: wazuh-iris
       optional: true
       defaultMode: 0444
+- op: add
+  path: /spec/template/spec/volumes/-
+  value:
+    name: virustotal-api-key
+    secret:
+      secretName: wazuh-virustotal
+      optional: true
+      defaultMode: 0444
+- op: add
+  path: /spec/template/spec/containers/0/volumeMounts/-
+  value:
+    name: iris-integration
+    mountPath: /wazuh-config-mount/integrations/playbooks.py
+    subPath: playbooks.py
+    readOnly: true
+- op: add
+  path: /spec/template/spec/containers/0/volumeMounts/-
+  value:
+    name: virustotal-api-key
+    mountPath: /run/secrets/virustotal
+    readOnly: true
 - op: add
   path: /spec/template/spec/containers/0/volumeMounts/-
   value:

@@ -7,3 +7,4 @@ configMapGenerator:
     files:
       - custom-iris
       - custom-iris.py
+      - playbooks.py

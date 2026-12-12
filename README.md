@@ -22,7 +22,8 @@ summary email** with the high alerts attached as CSV, and **scheduled reports** 
 **Incident cases**: alerts of level 10+ go to [DFIR-IRIS](https://dfir-iris.org) (open-source incident
 response platform) where the team triages them, groups them into cases and writes the incident report.
 
-Roadmap: automated playbooks (Shuffle).
+**Automated playbooks**: VirusTotal reputation of file hashes and public IPs added to the IRIS alerts;
+malware, reverse shells and logins from threat-intel IPs open an IRIS case with an analyst checklist.
 
 ## Layout
 | Path | What |
@@ -36,7 +37,7 @@ Roadmap: automated playbooks (Shuffle).
 | `dashboards/` | The dashboards (`wazuh-security-pack.ndjson`, built by `build_dashboards.py`), import and report scripts |
 | `k8s/mail/` | SMTP relay for email (Postfix); `lab/` a mail catcher (Mailpit) for tests |
 | `k8s/iris/` | DFIR-IRIS v2.4.29 on Kubernetes (namespace `iris`) and its secrets script |
-| `integrations/iris/` | Wazuh integration that creates IRIS alerts (script + setup) |
+| `integrations/iris/` | Wazuh integration that creates IRIS alerts, and the automated playbooks (`playbooks.py`) |
 | `daily-summary/` | Daily summary email (CronJob): counts, top detections, latest critical alerts, CSV of high alerts |
 | `scripts/` | Keycloak setup and event generators |
 | `tests/`, `samples/` | `wazuh-logtest` checks with sample events |
@@ -150,9 +151,30 @@ MITRE technique and pack as tags, and the whole Wazuh alert attached. In IRIS: A
 the case report. One attack often gives several identical Wazuh alerts at the same moment: the
 integration sends one IRIS alert per server + rule + file/IP within 2 minutes. Errors of the
 integration: `/var/ossec/logs/integrations.log` on the managers.
+
 Resources: about 1 GB of memory in total. For production use your own certificate
 (`kubectl -n iris create secret tls iris-web-cert ...`) or an Ingress, and IRIS can log users in
 through OIDC (e.g. Keycloak): see the IRIS documentation.
+
+### 9. Automated playbooks
+They run right after an alert reaches IRIS (`integrations/iris/playbooks.py`):
+
+| Playbook | When | Does |
+|----------|------|------|
+| Hash reputation | Malware alerts | SHA-256 of the file (alert or the manager's file-integrity database) -> VirusTotal verdict in the IRIS alert note and tags |
+| IP reputation | Alerts with a public source IP | VirusTotal verdict, country, network owner |
+| Malware case | Known-malware hash (100710), or 5+ VirusTotal engines | IRIS case: contain, find how it arrived, hunt on other servers, persistence, close |
+| Reverse-shell case | Every reverse shell | IRIS case: check the kill, how it started, the user's sessions, persistence, contain |
+| Suspicious-login case | Login succeeded from a threat-intel IP (100701, 100704) | IRIS case: confirm with the owner, review the session, contain |
+
+One case per server + type + file / IP within 10 minutes. VirusTotal (optional, free key; only
+hashes and public IPs are sent, never files; answers cached 24 h for the free quota of 4/min):
+```bash
+read -s -p "VirusTotal API key: " VTKEY; echo
+kubectl -n wazuh create secret generic wazuh-virustotal --from-literal=api-key="$VTKEY"; unset VTKEY
+```
+Playbook messages: `/var/ossec/logs/integrations.log` on the managers.
+
 
 ## Alerts
 

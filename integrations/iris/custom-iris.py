@@ -14,7 +14,9 @@ appears in ossec.conf; an <api_key> in ossec.conf is used instead if present.
 
 In IRIS the alert has: title = rule description, severity from the rule level (10-11 Medium, 12-13 High, 14+ Critical), the server as asset,
 the source IP / user / file as IOCs, tags (pack, MITRE technique, server), and the whole Wazuh alert.
-Analysts then group alerts into cases (Alerts -> escalate / merge).
+Then the automated playbooks (playbooks.py) enrich it (VirusTotal) and open a case with an analyst
+checklist for malware, reverse shells and logins from threat-intel IPs; other alerts wait for an
+analyst (Alerts -> escalate / merge).
 Duplicates: one attack often produces several identical alerts at the same moment (a reverse shell
 is seen as nohup, bash -c and bash; a file is scanned several times). Alerts with the same server,
 rule and file/IP within DEDUP_SECONDS (default 120) create one IRIS alert; the others are skipped.
@@ -64,11 +66,38 @@ class Iris:
                 return t.get("asset_id") or t.get("type_id") or t.get("severity_id") or t.get("status_id")
         return fallback
 
-    def add_alert(self, alert):
-        r = self.s.post(self.url + "/alerts/add", json=alert, verify=VERIFY, timeout=30)
+    def post(self, path, body):
+        r = self.s.post(self.url + path, json=body, verify=VERIFY, timeout=30)
         if r.status_code != 200:
-            raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
-        return r.json()["data"]["alert_id"]
+            raise RuntimeError(f"{path}: HTTP {r.status_code}: {r.text[:300]}")
+        return r.json().get("data") or {}
+
+    def add_alert(self, alert):
+        return self.post("/alerts/add", alert)["alert_id"]
+
+    def alert(self, alert_id):
+        return self.get(f"/alerts/{alert_id}")
+
+    def update_alert(self, alert_id, notes, tags):
+        """Adds lines to the alert note and tags (used by the playbooks)."""
+        cur = self.alert(alert_id)
+        note = "\n".join(x for x in [cur.get("alert_note") or ""] + notes if x)
+        alltags = ",".join(x for x in [cur.get("alert_tags") or ""] + tags if x)
+        self.post(f"/alerts/update/{alert_id}", {"alert_note": note, "alert_tags": alltags})
+
+    def escalate(self, alert_id, title, note, tags):
+        """Turns the alert into a new case with all its IOCs and assets; returns the case id."""
+        cur = self.alert(alert_id)
+        case = self.post(f"/alerts/escalate/{alert_id}", {
+            "iocs_import_list": [str(i["ioc_uuid"]) for i in cur.get("iocs", [])],
+            "assets_import_list": [str(x["asset_uuid"]) for x in cur.get("assets", [])],
+            "note": note, "import_as_event": True, "case_title": title, "case_tags": tags})
+        return case["case_id"]
+
+    def add_task(self, case_id, title, description):
+        self.post(f"/case/tasks/add?cid={case_id}", {
+            "task_title": title, "task_description": description, "task_status_id": 1,
+            "task_assignees_id": [], "task_tags": "playbook"})
 
 
 def build(a, iris):
@@ -178,6 +207,13 @@ def main():
         sys.exit(1)
     if os.environ.get("IRIS_DEBUG"):
         log(f"sent alert {a.get('id')} as IRIS alert {alert_id}")
+    # automated playbooks (playbooks.py next to this script): enrichment, cases, tasks
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import playbooks
+        playbooks.run(a, iris, alert_id)
+    except Exception as e:                           # noqa: BLE001
+        log(f"playbooks failed for IRIS alert {alert_id}: {e}")
 
 
 if __name__ == "__main__":

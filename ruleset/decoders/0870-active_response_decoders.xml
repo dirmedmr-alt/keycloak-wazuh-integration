@@ -1,0 +1,20 @@
+<!--
+  Results of the custom active responses (scripts/linux-agent/active-response/), written by the
+  agent scripts to /var/ossec/logs/active-responses.log (read by the agent by default):
+    wazuh-quarantine: moved rule=100720 detail=/var/lib/wazuh-quarantine/20261212-131500-42-x.com file=/tmp/x.com
+    wazuh-quarantine: error rule=100730 detail=move_failed file=/tmp/x
+    wazuh-killproc: killed rule=100752 pid=4242 children=1 exe=/usr/bin/bash
+  Install: /var/ossec/etc/decoders/0870-active_response_decoders.xml (master and workers).
+  (IP blocking by the built-in firewall-drop is covered by the built-in rules 651/652.)
+-->
+<decoder name="wazuh-quarantine">
+  <prematch>^wazuh-quarantine: </prematch>
+  <regex type="pcre2">^wazuh-quarantine: (\w+) rule=(\S*) detail=(\S*) file=(.+)$</regex>
+  <order>ar.action, ar.rule, ar.detail, ar.file</order>
+</decoder>
+
+<decoder name="wazuh-killproc">
+  <prematch>^wazuh-killproc: </prematch>
+  <regex type="pcre2">^wazuh-killproc: (\w+) rule=(\S*) pid=(\S*) children=(\d*) exe=(.*)$</regex>
+  <order>ar.action, ar.rule, ar.pid, ar.children, ar.exe</order>
+</decoder>

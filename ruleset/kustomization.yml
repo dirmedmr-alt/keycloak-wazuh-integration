@@ -12,3 +12,21 @@ configMapGenerator:
     files:
       - rules/0600-linux_server_rules.xml
       - agent/agent.conf
+  # Threat intelligence rules (the list itself is uploaded through the API by threat-intel/)
+  - name: threat-intel-ruleset
+    files:
+      - rules/0700-threat_intel_rules.xml
+  # Malware detection: ClamAV decoder + rules
+  - name: malware-ruleset
+    files:
+      - decoders/0710-malware_decoders.xml
+      - rules/0710-malware_rules.xml
+  # Command monitoring (auditd) rules
+  - name: command-ruleset
+    files:
+      - rules/0860-command_rules.xml
+  # Active response results: decoders + rules
+  - name: active-response-ruleset
+    files:
+      - decoders/0870-active_response_decoders.xml
+      - rules/0870-active_response_rules.xml

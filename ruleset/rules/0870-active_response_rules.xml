@@ -1,0 +1,56 @@
+<!--
+  Active response: what the automatic actions did. Custom rule IDs 100800-100819.
+  Install: /var/ossec/etc/rules/0870-active_response_rules.xml (master and workers), with the
+  decoders 0870-active_response_decoders.xml.
+  The actions themselves are configured on the managers (<active-response> in ossec.conf):
+    firewall-drop       5712, 5720, 5763 (SSH brute force), 100701-100703 (threat-intel IP), 10 min
+    wazuh-quarantine    100710, 100720, 100730 (malware file)
+    wazuh-kill-process  100752-100754 (reverse shell)
+  IP blocks are reported by Wazuh's built-in rules 651 (blocked) and 652 (unblocked).
+-->
+
+<group name="active_response,">
+
+  <!-- ===== Malware quarantine ===== -->
+
+  <rule id="100800" level="10">
+    <decoded_as>wazuh-quarantine</decoded_as>
+    <field name="ar.action">^moved$</field>
+    <description>Active response: malware file $(ar.file) moved to quarantine (after rule $(ar.rule)).</description>
+    <mitre><id>T1204.002</id></mitre>
+    <group>quarantine,malware,</group>
+  </rule>
+
+  <rule id="100801" level="12">
+    <decoded_as>wazuh-quarantine</decoded_as>
+    <field name="ar.action">^error$</field>
+    <description>Active response: malware file $(ar.file) NOT quarantined ($(ar.detail)): handle it by hand.</description>
+    <group>quarantine,malware,</group>
+  </rule>
+
+  <!-- ===== Reverse shells killed ===== -->
+
+  <rule id="100805" level="10">
+    <decoded_as>wazuh-killproc</decoded_as>
+    <field name="ar.action">^killed$</field>
+    <description>Active response: reverse shell $(ar.exe) (pid $(ar.pid)) killed with $(ar.children) child process(es) (after rule $(ar.rule)).</description>
+    <mitre><id>T1059.004</id></mitre>
+    <group>kill_process,</group>
+  </rule>
+
+  <!-- short commands end before the response arrives: nothing to kill -->
+  <rule id="100806" level="3">
+    <decoded_as>wazuh-killproc</decoded_as>
+    <field name="ar.action">^gone$</field>
+    <description>Active response: process $(ar.exe) (pid $(ar.pid)) had already ended, nothing killed (after rule $(ar.rule)).</description>
+    <group>kill_process,</group>
+  </rule>
+
+  <rule id="100807" level="12">
+    <decoded_as>wazuh-killproc</decoded_as>
+    <field name="ar.action">^error$</field>
+    <description>Active response: reverse shell $(ar.exe) (pid $(ar.pid)) NOT killed: check the server by hand.</description>
+    <group>kill_process,</group>
+  </rule>
+
+</group>

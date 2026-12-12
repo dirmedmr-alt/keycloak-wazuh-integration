@@ -35,6 +35,26 @@ patches:
     target: {kind: StatefulSet, name: wazuh-manager-worker}
   - path: linux-agentconf-mount.yaml
     target: {kind: StatefulSet, name: wazuh-manager-master}
+  # Threat intelligence rules (master + workers)
+  - path: ti-ruleset-mounts.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-master}
+  - path: ti-ruleset-mounts.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-worker}
+  # Malware detection: ClamAV decoder + rules (master + workers)
+  - path: malware-ruleset-mounts.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-master}
+  - path: malware-ruleset-mounts.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-worker}
+  # Command monitoring (auditd) rules (master + workers)
+  - path: command-ruleset-mounts.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-master}
+  - path: command-ruleset-mounts.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-worker}
+  # Active response results (master + workers)
+  - path: active-response-ruleset-mounts.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-master}
+  - path: active-response-ruleset-mounts.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-worker}
   # Lab: master memory 512Mi -> 1Gi (it was OOMKilled)
   - path: manager-master-memory.yaml
     target: {kind: StatefulSet, name: wazuh-manager-master}

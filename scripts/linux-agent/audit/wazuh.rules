@@ -1,0 +1,26 @@
+## Wazuh command monitoring (auditd). Install: /etc/audit/rules.d/wazuh.rules, then `augenrules --load`.
+## The keys audit-wazuh-* are the ones Wazuh's built-in audit rules know (list etc/lists/audit-keys):
+##   audit-wazuh-c command (80792), -r read (80783), -w write (80780), -x execute (80789).
+## Custom rules on top: 0860-command_rules.xml (100750-100799).
+
+## Commands run by people: every program started by a user who logged in (auid >= 1000),
+## including through sudo (the audit uid stays the person's).
+-a always,exit -F arch=b64 -S execve -F auid>=1000 -F auid!=unset -k audit-wazuh-c
+-a always,exit -F arch=b32 -S execve -F auid>=1000 -F auid!=unset -k audit-wazuh-c
+
+## Commands run by the web server account (www-data, uid 33): what a web shell would run.
+## (No login, so no auid: caught by the effective uid.) Adapt to your service accounts.
+-a always,exit -F arch=b64 -S execve -F euid=33 -k audit-wazuh-c
+-a always,exit -F arch=b32 -S execve -F euid=33 -k audit-wazuh-c
+
+## Kernel modules loaded or removed (rootkits, T1547.006)
+-a always,exit -F arch=b64 -S init_module,finit_module,delete_module -k audit-wazuh-kmod
+
+## Password hashes read (credential access, T1003.008); rule 100770 keeps the reads by ordinary
+## programs (cat, less, cp, python ...), not by login tools (unix_chkpwd, sudo, passwd ...)
+-w /etc/shadow -p r -k audit-wazuh-r
+-w /etc/gshadow -p r -k audit-wazuh-r
+
+## Changes to the audit configuration itself (defense evasion, T1562.012)
+-w /etc/audit/ -p wa -k audit-wazuh-w
+-w /etc/audisp/ -p wa -k audit-wazuh-w

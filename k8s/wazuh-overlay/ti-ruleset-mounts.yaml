@@ -1,0 +1,14 @@
+# Copies the threat intelligence rules into /var/ossec/etc/rules at pod start (master + workers).
+- op: add
+  path: /spec/template/spec/volumes/-
+  value:
+    name: threat-intel-ruleset
+    configMap:
+      name: threat-intel-ruleset
+- op: add
+  path: /spec/template/spec/containers/0/volumeMounts/-
+  value:
+    name: threat-intel-ruleset
+    mountPath: /wazuh-config-mount/etc/rules/0700-threat_intel_rules.xml
+    subPath: 0700-threat_intel_rules.xml
+    readOnly: true

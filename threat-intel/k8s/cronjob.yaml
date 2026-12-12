@@ -1,0 +1,49 @@
+# Daily update of the threat-intelligence list ti-malicious-ip (see ../update-ti-lists.sh).
+# Runs in the wazuh namespace, talks to the Wazuh API (Service "wazuh", port 55000) with the
+# credentials of the wazuh-api-cred secret. Needs outbound HTTPS to the feed sites.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: wazuh-ti-update
+  namespace: wazuh
+spec:
+  schedule: "30 3 * * *"            # 03:30 every day (the managers restart only if the list changed)
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0             # no retry: a retry would see the list "unchanged" and skip the restart
+      activeDeadlineSeconds: 900
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: update
+              image: alpine:3.20
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "-c", "apk add -q --no-cache curl && sh /ti/update-ti-lists.sh"]
+              env:
+                - name: WAZUH_API_URL
+                  value: https://wazuh.wazuh.svc:55000
+                - name: WAZUH_API_USER
+                  valueFrom: {secretKeyRef: {name: wazuh-api-cred, key: username}}
+                - name: WAZUH_API_PASSWORD
+                  valueFrom: {secretKeyRef: {name: wazuh-api-cred, key: password}}
+                - name: LOCAL_IP_FILE
+                  value: /ti/local-ip.txt
+                - name: LOCAL_HASH_FILE
+                  value: /ti/local-sha256.txt
+                # optional abuse.ch Auth-Key: kubectl -n wazuh create secret generic wazuh-ti-feeds --from-literal=abusech-auth-key=...
+                - name: ABUSECH_AUTH_KEY
+                  valueFrom: {secretKeyRef: {name: wazuh-ti-feeds, key: abusech-auth-key, optional: true}}
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {memory: 512Mi}
+              volumeMounts:
+                - name: ti
+                  mountPath: /ti
+          volumes:
+            - name: ti
+              configMap:
+                name: wazuh-ti-update

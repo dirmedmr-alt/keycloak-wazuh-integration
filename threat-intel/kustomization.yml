@@ -1,0 +1,12 @@
+# Threat-intelligence list updater: kubectl apply -k threat-intel
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: wazuh
+resources:
+  - k8s/cronjob.yaml
+configMapGenerator:
+  - name: wazuh-ti-update
+    files:
+      - update-ti-lists.sh
+      - local-ip.txt=lists/local-ip.txt
+      - local-sha256.txt=lists/local-sha256.txt

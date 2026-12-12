@@ -1,0 +1,6 @@
+# Your own IPs to flag (one per line). Merged into ti-malicious-ip by update-ti-lists.sh.
+# LAB ONLY entries below: the Ubuntu test VM (SSH to itself) and two documentation addresses.
+192.168.200.132
+198.51.100.66
+203.0.113.66
+203.0.113.67

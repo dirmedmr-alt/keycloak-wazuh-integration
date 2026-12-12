@@ -1,0 +1,14 @@
+# Copies the command monitoring (auditd) rules into /var/ossec/etc at pod start (master + workers).
+- op: add
+  path: /spec/template/spec/volumes/-
+  value:
+    name: command-ruleset
+    configMap:
+      name: command-ruleset
+- op: add
+  path: /spec/template/spec/containers/0/volumeMounts/-
+  value:
+    name: command-ruleset
+    mountPath: /wazuh-config-mount/etc/rules/0860-command_rules.xml
+    subPath: 0860-command_rules.xml
+    readOnly: true

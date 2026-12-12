@@ -1,41 +1,85 @@
-# Keycloak → Wazuh integration (Kubernetes)
+# Wazuh Kubernetes Security Pack
 
-Every Keycloak login (success and failure) and every Keycloak admin change
-(user created/deleted, role granted, realm / client / login-flow changed …)
-becomes a Wazuh alert.
+A ready-to-use security pack for [Wazuh](https://wazuh.com) running on Kubernetes: tested detection
+rules, threat intelligence, malware detection, command monitoring and automatic responses for
+Linux servers and Keycloak, deployed with Kustomize on top of the official Wazuh manifests.
 
-```
-Keycloak pod ──syslog UDP 514──▶ Service wazuh-syslog ──▶ Wazuh worker(s) ──▶ decoders + rules ──▶ indexer / dashboard
- (jboss-logging event listener)        (namespace wazuh)
-```
+Wazuh is the SIEM (collection, rules engine, indexer, dashboard). This pack adds what a security
+team needs on day one, and every rule in it was tested with real events.
+
+| Pack | What it detects / does | Rules |
+|------|------------------------|-------|
+| **Keycloak** | Logins, brute force, admin changes (users, roles, realms, clients, flows) | 100501-100533 |
+| **Linux servers** | Root SSH, sudo abuse, new UID 0, cron/systemd/sshd changes, SSH keys, hacking tools, new listening ports | 100601-100642 |
+| **Threat intelligence** | Logins from known-bad IPs, files with known-malware hashes (free feeds, refreshed daily) | 100701-100710 |
+| **Malware** | ClamAV on-access scanning, YARA (YARA Forge) scans of new files | 100720-100732 |
+| **Command monitoring** (auditd) | Reverse shells, curl-pipe-shell, programs run from /tmp, log wiping, auditing disabled, web shells, miners, shadow reads, kernel modules | 100750-100780 |
+| **Active response** | Blocks attacking IPs (10 min), quarantines malware files, kills reverse shells | 100800-100807 |
+
+Roadmap: dashboards, email alerts and daily summary, scheduled reports, incident cases
+(DFIR-IRIS), automated playbooks (Shuffle).
 
 ## Layout
 | Path | What |
 |------|------|
-| `ruleset/` | Keycloak decoders + rules; Linux server rules (`rules/0600-…`) and agent config (`agent/agent.conf`); kustomization makes them ConfigMaps |
+| `ruleset/` | Decoders, rules and the centralized agent configuration (`agent/agent.conf`); the kustomization makes them ConfigMaps |
 | `k8s/wazuh-kubernetes/` | Official Wazuh Kubernetes manifests v4.14.11 (unchanged) |
-| `k8s/wazuh-overlay/` | Our additions on top of Wazuh: syslog listener on the workers, `wazuh-syslog` Service, ruleset mounted on master + workers |
-| `k8s/keycloak/values-local.yaml` | Keycloak Helm values (codecentric/keycloakx 7.4.0). The "Wazuh: event logging" env block is what production needs |
-| `scripts/setup-keycloak.sh` | Turns on user + admin events in the realms |
-| `scripts/simulate-events.sh` | Creates real events (logins, lockout, user/role/realm changes) |
-| `scripts/generate-all-events.sh` | Creates real events for EVERY rule in a test realm `rb7-events`, then checks each rule alerted (18/18) |
-| `tests/run_logtest.sh` | Runs `samples/` through `wazuh-logtest` and checks each rule |
-| `tests/run_logtest_linux.sh` | Same for the log-based Linux server rules |
-| `scripts/linux-agent/test-agent-rules.sh` | Runs `generate-events.sh` in the Ubuntu VM and checks every Linux rule alerted (29/29) |
+| `k8s/wazuh-overlay/` | The pack on top of Wazuh: rule mounts on master + workers, syslog listener, manager config (lists, active responses) |
+| `k8s/keycloak/values-local.yaml` | Keycloak Helm values (codecentric/keycloakx); the "Wazuh: event logging" block is what production needs |
+| `threat-intel/` | Daily CronJob that downloads the feeds and uploads the CDB lists through the Wazuh API |
+| `scripts/linux-agent/` | Agent-side setup: ClamAV, YARA, auditd, active-response scripts, and live tests |
+| `scripts/` | Keycloak setup and event generators |
+| `tests/`, `samples/` | `wazuh-logtest` checks with sample events |
 
-## What has to be set in production
-1. **Keycloak (Helm values → `extraEnv`)**: the "Wazuh: event logging" block in `k8s/keycloak/values-local.yaml`
-   (`KC_LOG=console,syslog`, endpoint `wazuh-syslog.wazuh.svc.cluster.local:514`, UDP, success level INFO).
-   UDP, not TCP: with TCP, Keycloak keeps writing into a dead connection after a Wazuh worker restart.
-2. **Keycloak realms** (every realm, including `master`): Realm settings → Events →
-   event listener `jboss-logging`; User events ON; **Admin events ON** (without it, admin changes are not logged).
-   `scripts/setup-keycloak.sh` does this with kcadm.
-3. **Wazuh**: apply the overlay changes to your Wazuh deployment: syslog `<remote>` in the worker `ossec.conf`,
-   the `wazuh-syslog` Service, and the ruleset ConfigMap mounted on master + workers.
-   Narrow `<allowed-ips>` to your cluster's pod CIDR.
-4. If a NetworkPolicy is in place: allow keycloak namespace → wazuh namespace UDP 514.
+## Install
+
+### 1. Wazuh (managers)
+```bash
+kubectl apply -k k8s/wazuh-overlay
+```
+Before deploying a changed rules file, check it the way the managers will load it: a rules file that
+fails stops the rule engine on every manager. Note: Wazuh loads built-in and custom rule files
+**together in name order**; a rule whose parent (`if_sid`) is in a file loaded later is silently
+unlinked (only a warning 7617). The pack's file names (0590 … 0870) are chosen for that.
+
+### 2. Threat intelligence
+```bash
+kubectl -n wazuh create secret generic wazuh-ti-feeds --from-literal=abusech-auth-key=<key>   # optional, free at auth.abuse.ch
+kubectl apply -k threat-intel        # ConfigMap + CronJob wazuh-ti-update
+```
+The job uses the Wazuh API with the secret `wazuh-api-cred` (keys `username`, `password`) that the
+official Wazuh manifests create.
+Feeds: blocklist.de, Emerging Threats, CINS, Feodo Tracker, and with the abuse.ch key ThreatFox and
+MalwareBazaar. Your own entries: `threat-intel/lists/local-*.txt`. The job uploads the lists, validates
+the cluster configuration and restarts the managers (daily, 03:30).
+
+### 3. Linux agents (Ubuntu / Debian)
+Install the Wazuh agent, put the servers in the agent group that gets `ruleset/agent/agent.conf`, allow
+remote commands (`logcollector.remote_commands=1` in `local_internal_options.conf`), then as root:
+```bash
+apt-get install -y clamav clamav-daemon yara auditd iptables
+scripts/linux-agent/setup-clamav.sh                     # on-access scanning of /tmp, /var/tmp, /dev/shm (detect only)
+scripts/linux-agent/yara/setup-yara.sh                  # YARA Forge core rules + active-response scanner
+scripts/linux-agent/audit/setup-auditd.sh               # command monitoring rules
+scripts/linux-agent/active-response/setup-active-response.sh
+```
+Live tests (on a test machine): `audit/test-command-rules.sh`, `active-response/test-active-response.sh`.
+
+**Set the active-response white list first**: `<white_list>` in the managers' `ossec.conf` (your
+admins, VPN, monitoring, jump hosts). Addresses on it are never blocked.
+
+### 4. Keycloak
+Keycloak **25 or later** (remote syslog logging appeared in 25.0.0):
+1. Helm values → `extraEnv`: the "Wazuh: event logging" block in `k8s/keycloak/values-local.yaml`
+   (`KC_LOG=console,syslog`, endpoint `wazuh-syslog.<namespace>.svc.cluster.local:514`, **UDP**,
+   success level INFO). Not TCP: Keycloak keeps writing into a dead connection after a worker restart.
+2. Every realm: Realm settings → Events → event listener `jboss-logging`, user events and **admin
+   events** ON (`scripts/setup-keycloak.sh` does it with kcadm).
+3. A NetworkPolicy, if any, must allow Keycloak → Wazuh workers UDP 514.
 
 ## Alerts
+
+### Keycloak
 | ID | Level | What |
 |----|-------|------|
 | 100501 | 3 | Login succeeded |
@@ -57,13 +101,7 @@ Keycloak pod ──syslog UDP 514──▶ Service wazuh-syslog ──▶ Wazuh 
 | 100532 | 8 | Admin: role created / granted / removed |
 | 100533 | 8 | Admin: realm, auth flow, client, IdP change |
 
-## Linux server rules (Ubuntu agents)
-Rules `0600-linux_server_rules.xml` (IDs 100600-100699) on top of Wazuh's built-in Linux rules, plus a
-centralized `agent.conf` (agent group `default`, mounted on the master) that turns on real-time file
-monitoring of `/etc`, users' crontabs and `authorized_keys`, and a listening-ports check (`ss`, every 60 s).
-Agents must allow commands from the manager: `logcollector.remote_commands=1` in
-`/var/ossec/etc/local_internal_options.conf`.
-
+### Linux servers
 | ID | Level | What | Built on |
 |----|-------|------|----------|
 | 100601 | 10 | SSH password login attempt as root | 5760 / 5716 |
@@ -71,7 +109,7 @@ Agents must allow commands from the manager: `logcollector.remote_commands=1` in
 | 100603 | 10 | SSH key added/changed in `authorized_keys` | FIM 550 / 554 |
 | 100610 | 8 | Root shell with sudo (`su`, `bash`, `sh` …) | 5402 |
 | 100611 | 10 | 3 wrong sudo passwords in 2 min | 5401 |
-| 100612 | 10 | User added to the sudo group | 2947 (level 5) |
+| 100612 | 10 | User added to the sudo group | 2947 |
 | 100613 | 10 | `/etc/sudoers*` changed | FIM |
 | 100614 | 8 | Password changed with sudo (`chpasswd`, `passwd`) | 5402 |
 | 100620 | 12 | User with UID 0 created | 5902 |
@@ -84,8 +122,46 @@ Agents must allow commands from the manager: `logcollector.remote_commands=1` in
 | 100641 | 8 | ufw changed with sudo | 5402 |
 | 100642 | 8 | ufw rules files changed | FIM |
 
-Built-in rules still in use: SSH 5715/5760/5710/5763/40112, sudo 5402/5401/5405, accounts 5901/5902/5903,
-packages 2902/2903.
+### Threat intelligence and malware
+| ID | Level | What |
+|----|-------|------|
+| 100701 | 12 | SSH login **succeeded** from a listed IP |
+| 100702 / 100703 | 8 | SSH wrong password / unknown user from a listed IP |
+| 100704 / 100705 | 12 / 8 | Keycloak login succeeded / failed from a listed IP |
+| 100710 | 14 | New or changed file whose SHA-256 is a known malware hash |
+| 100720 | 12 | ClamAV found malware |
+| 100730 | 12 | YARA rule matched a new file in /tmp, /var/tmp, /dev/shm |
+| 100732 | 5 | YARA scanning not possible on the agent |
+
+### Command monitoring (auditd)
+Ordinary commands are stored at level 2 (no alert); commands typed in a terminal at level 3.
+auditd hex-encodes arguments with spaces; the rules also match the hex form (`proctitle`).
+
+| ID | Level | What |
+|----|-------|------|
+| 100751 | 3 | Command typed in a terminal (the person's trail) |
+| 100752 | 12 | Reverse shell: `/dev/tcp`, `/dev/udp` |
+| 100753 | 12 | Reverse shell: `nc -e`, `ncat -c`, `socat exec:` |
+| 100754 | 12 | Reverse shell: python / perl / php / ruby code opening a socket |
+| 100755 | 10 | `curl … \| sh`, `wget … \| bash` |
+| 100756 / 100757 / 100759 | 10 | Program or script run from /tmp, /var/tmp, /dev/shm |
+| 100758 | 8 | File made executable there |
+| 100760 | 10 | Log files deleted or emptied in /var/log |
+| 100761 | 8 | Shell history deleted or redirected |
+| 100762 | 12 | Auditing disabled (`auditctl -e 0`, `-D`) |
+| 100763 | 12 | auditd / wazuh-agent / ClamAV / rsyslog stopped or disabled |
+| 100765 | 10 | Command run by the web server account (web shell) |
+| 100766 | 12 | Cryptocurrency miner |
+| 100771 | 10 | `/etc/shadow` read by an ordinary program (cat, cp, python …) |
+| 100775 | 8 | Kernel module loaded or removed |
+| 100780 | 8 | Audit configuration changed |
+
+### Active response
+| Action | Triggered by | Result alerts |
+|--------|--------------|---------------|
+| Block the source IP 10 min (`firewall-drop`) | 5712, 5720, 5763 (SSH brute force), 100701-100703 | 651 blocked, 652 released |
+| Move the file to `/var/lib/wazuh-quarantine` (never deleted; `.info` to restore) | 100710, 100720, 100730 | 100800 moved, 100801 failed |
+| Kill the process and its children (only if the pid still runs the same program) | 100752-100754 | 100805 killed, 100806 already ended, 100807 failed |
 
 ## Local lab (Docker Desktop Kubernetes)
 ```bash
@@ -95,14 +171,14 @@ kubectl apply -k k8s/wazuh-overlay
 helm repo add codecentric https://codecentric.github.io/helm-charts
 helm upgrade --install keycloak codecentric/keycloakx --version 7.4.0 -n keycloak --create-namespace -f k8s/keycloak/values-local.yaml
 scripts/setup-keycloak.sh
-scripts/simulate-events.sh
 tests/run_logtest.sh
-# access
 kubectl port-forward -n keycloak svc/keycloak-keycloakx-http 8080:80   # http://localhost:8080  admin / admin
 kubectl port-forward -n wazuh svc/dashboard 8443:443                  # https://localhost:8443 admin / SecretPassword
 ```
-Remove: `helm uninstall keycloak -n keycloak; kubectl delete -k k8s/wazuh-overlay; kubectl delete ns keycloak`
+The lab overlay turns vulnerability detection off (its CVE feed needs 10+ GB of disk per manager) and
+uses the default lab passwords: change both for production.
 
 ## License
 MIT (see `LICENSE`), except `k8s/wazuh-kubernetes/`: an unmodified copy of Wazuh's official
 Kubernetes manifests (v4.14.11), distributed under their own license, GPL-2.0 (`k8s/wazuh-kubernetes/LICENSE`).
+Downloaded threat feeds and YARA Forge rules keep their own licenses and are not stored in this repo.

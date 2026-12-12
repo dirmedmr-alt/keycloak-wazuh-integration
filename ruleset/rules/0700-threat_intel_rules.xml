@@ -1,0 +1,68 @@
+<!--
+  Threat intelligence: events whose source IP is on a known-bad list. Custom rule IDs 100700-100749.
+  Install: /var/ossec/etc/rules/0700-threat_intel_rules.xml (master and workers).
+  Needs the CDB list etc/lists/ti-malicious-ip, declared in ossec.conf (<ruleset><list>) on every
+  manager and kept up to date by threat-intel/update-ti-lists.sh (key = IP, value = the feeds that
+  list it).
+
+  Wazuh's own lists (etc/lists/malicious-ioc, rules 99901-99908) stay as they are. Their SSH rule
+  99904 is built on 5716, but on Ubuntu a wrong SSH password is 5760: 100702 covers it.
+-->
+
+<group name="threat_intel,">
+
+  <!-- ===== SSH ===== -->
+
+  <rule id="100701" level="12">
+    <if_sid>5715</if_sid>
+    <list field="srcip" lookup="address_match_key">etc/lists/ti-malicious-ip</list>
+    <description>Threat intel: SSH login SUCCEEDED for $(dstuser) from $(srcip), an address on a threat-intelligence list.</description>
+    <mitre><id>T1078</id></mitre>
+    <group>sshd,authentication_success,pci_dss_10.2.4,pci_dss_10.2.5,</group>
+  </rule>
+
+  <rule id="100702" level="8">
+    <if_sid>5760, 5716</if_sid>
+    <list field="srcip" lookup="address_match_key">etc/lists/ti-malicious-ip</list>
+    <description>Threat intel: SSH wrong password for $(dstuser) from $(srcip), an address on a threat-intelligence list.</description>
+    <mitre><id>T1110</id></mitre>
+    <group>sshd,authentication_failed,pci_dss_10.2.4,pci_dss_10.2.5,</group>
+  </rule>
+
+  <rule id="100703" level="8">
+    <if_sid>5710</if_sid>
+    <list field="srcip" lookup="address_match_key">etc/lists/ti-malicious-ip</list>
+    <description>Threat intel: SSH attempt with unknown user $(srcuser) from $(srcip), an address on a threat-intelligence list.</description>
+    <mitre><id>T1110</id></mitre>
+    <group>sshd,authentication_failed,invalid_login,pci_dss_10.2.4,pci_dss_10.2.5,</group>
+  </rule>
+
+  <!-- ===== Malware: file hash on a threat-intelligence list (file monitoring) ===== -->
+
+  <rule id="100710" level="14">
+    <if_sid>554, 550</if_sid>
+    <list field="sha256" lookup="match_key">etc/lists/ti-malware-sha256</list>
+    <description>Threat intel: known MALWARE file (SHA-256 on a threat-intelligence list): $(file).</description>
+    <mitre><id>T1204.002</id></mitre>
+    <group>malware,syscheck,</group>
+  </rule>
+
+  <!-- ===== Keycloak (rules 0590-keycloak_rules.xml) ===== -->
+
+  <rule id="100704" level="12">
+    <if_sid>100501</if_sid>
+    <list field="srcip" lookup="address_match_key">etc/lists/ti-malicious-ip</list>
+    <description>Threat intel: Keycloak login SUCCEEDED for $(dstuser) from $(srcip), an address on a threat-intelligence list.</description>
+    <mitre><id>T1078</id></mitre>
+    <group>keycloak,authentication_success,pci_dss_10.2.4,pci_dss_10.2.5,</group>
+  </rule>
+
+  <rule id="100705" level="8">
+    <if_sid>100502, 100503, 100504</if_sid>
+    <list field="srcip" lookup="address_match_key">etc/lists/ti-malicious-ip</list>
+    <description>Threat intel: Keycloak login failed for $(dstuser) from $(srcip), an address on a threat-intelligence list.</description>
+    <mitre><id>T1110</id></mitre>
+    <group>keycloak,authentication_failed,pci_dss_10.2.4,pci_dss_10.2.5,</group>
+  </rule>
+
+</group>

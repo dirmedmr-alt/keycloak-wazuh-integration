@@ -170,8 +170,9 @@ They run right after an alert reaches IRIS (`integrations/iris/playbooks.py`):
 One case per server + type + file / IP within 10 minutes. VirusTotal (optional, free key; only
 hashes and public IPs are sent, never files; answers cached 24 h for the free quota of 4/min):
 ```bash
-read -s -p "VirusTotal API key: " VTKEY; echo
-kubectl -n wazuh create secret generic wazuh-virustotal --from-literal=api-key="$VTKEY"; unset VTKEY
+printf 'VirusTotal API key: '; read -rs VTKEY; echo        # works in bash and zsh; nothing shown
+kubectl -n wazuh create secret generic wazuh-virustotal --from-literal=api-key="$VTKEY" \
+  --dry-run=client -o yaml | kubectl apply -f -; unset VTKEY
 ```
 Playbook messages: `/var/ossec/logs/integrations.log` on the managers.
 

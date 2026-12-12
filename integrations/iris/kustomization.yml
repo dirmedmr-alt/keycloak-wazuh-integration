@@ -1,0 +1,9 @@
+# Wazuh -> DFIR-IRIS integration script as a ConfigMap (mounted on the managers by the overlay)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: wazuh
+configMapGenerator:
+  - name: iris-integration
+    files:
+      - custom-iris
+      - custom-iris.py

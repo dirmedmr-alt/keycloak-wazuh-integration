@@ -1,0 +1,5 @@
+# DFIR-IRIS (namespace iris). Create the secrets first: k8s/iris/create-secrets.sh
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - iris.yaml

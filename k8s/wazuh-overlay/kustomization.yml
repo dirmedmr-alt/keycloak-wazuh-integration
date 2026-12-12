@@ -10,6 +10,7 @@ kind: Kustomization
 resources:
   - ../wazuh-kubernetes/envs/local-env
   - ../../ruleset
+  - ../../integrations/iris
   - wazuh-syslog-svc.yaml
 configMapGenerator:
   - name: wazuh-conf
@@ -54,6 +55,11 @@ patches:
   - path: active-response-ruleset-mounts.yaml
     target: {kind: StatefulSet, name: wazuh-manager-master}
   - path: active-response-ruleset-mounts.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-worker}
+  # DFIR-IRIS integration script + API key (master + workers)
+  - path: iris-integration-mounts.yaml
+    target: {kind: StatefulSet, name: wazuh-manager-master}
+  - path: iris-integration-mounts.yaml
     target: {kind: StatefulSet, name: wazuh-manager-worker}
   # Lab: master memory 512Mi -> 1Gi (it was OOMKilled)
   - path: manager-master-memory.yaml

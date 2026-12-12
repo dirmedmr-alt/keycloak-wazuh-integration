@@ -71,6 +71,18 @@
     <group>audit_command,reverse_shell,</group>
   </rule>
 
+  <!-- One reverse shell shows up as several commands (nohup, bash -c, the bash it starts ...):
+       repeats on the same server within 60 s stay visible but at level 9, below email and
+       incident-case level (10), so the team gets one alert. -->
+  <rule id="100767" level="9" frequency="2" timeframe="60">
+    <if_group>reverse_shell</if_group>
+    <if_matched_group>reverse_shell</if_matched_group>
+    <same_location />
+    <description>Audit: reverse shell activity continues on this server: $(audit.exe) (auid $(audit.auid)) (first alert already sent).</description>
+    <mitre><id>T1059.004</id></mitre>
+    <group>audit_command,reverse_shell_repeat,</group>
+  </rule>
+
   <!-- curl ... | sh, wget -qO- ... | bash (inside a sh -c / bash -c argument) -->
   <rule id="100755" level="10">
     <if_sid>100750,100751</if_sid>

@@ -1,0 +1,38 @@
+# DFIR-IRIS integration on the managers (master + workers):
+# - the script, copied into /var/ossec/integrations at pod start (0755: run by wazuh-integratord)
+# - the IRIS API key (secret wazuh-iris, integrations/iris/setup.sh) at /run/secrets/iris/api-key
+- op: add
+  path: /spec/template/spec/volumes/-
+  value:
+    name: iris-integration
+    configMap:
+      name: iris-integration
+      defaultMode: 0755
+- op: add
+  path: /spec/template/spec/volumes/-
+  value:
+    name: iris-api-key
+    secret:
+      secretName: wazuh-iris
+      optional: true
+      defaultMode: 0444
+- op: add
+  path: /spec/template/spec/containers/0/volumeMounts/-
+  value:
+    name: iris-integration
+    mountPath: /wazuh-config-mount/integrations/custom-iris
+    subPath: custom-iris
+    readOnly: true
+- op: add
+  path: /spec/template/spec/containers/0/volumeMounts/-
+  value:
+    name: iris-integration
+    mountPath: /wazuh-config-mount/integrations/custom-iris.py
+    subPath: custom-iris.py
+    readOnly: true
+- op: add
+  path: /spec/template/spec/containers/0/volumeMounts/-
+  value:
+    name: iris-api-key
+    mountPath: /run/secrets/iris
+    readOnly: true

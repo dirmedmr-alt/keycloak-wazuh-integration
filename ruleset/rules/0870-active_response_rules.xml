@@ -5,7 +5,7 @@
   The actions themselves are configured on the managers (<active-response> in ossec.conf):
     firewall-drop       5712, 5720, 5763 (SSH brute force), 100701-100703 (threat-intel IP), 10 min
     wazuh-quarantine    100710, 100720, 100730 (malware file)
-    wazuh-kill-process  100752-100754 (reverse shell)
+    wazuh-kill-process  100752-100754, 100767 (reverse shell)
   IP blocks are reported by Wazuh's built-in rules 651 (blocked) and 652 (unblocked).
 -->
 

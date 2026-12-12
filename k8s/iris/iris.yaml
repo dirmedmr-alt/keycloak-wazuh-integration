@@ -1,0 +1,227 @@
+# DFIR-IRIS v2.4.29 (incident response / case management) on Kubernetes, namespace iris.
+# Translated from the official docker-compose (github.com/dfir-iris/iris-web, tag v2.4.29):
+#   iris-db (PostgreSQL), rabbitmq, iris-app (web app + background worker in one pod, sharing one
+#   volume), iris-web (nginx, HTTPS).
+# Secrets first: k8s/iris/create-secrets.sh (random passwords, the admin API key, a self-signed
+# certificate). Wazuh alerts arrive through the integration in integrations/iris/.
+# Open:  kubectl -n iris port-forward svc/iris-web 9443:443  ->  https://localhost:9443
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: iris
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: iris-env
+  namespace: iris
+data:
+  POSTGRES_USER: postgres
+  POSTGRES_ADMIN_USER: raptor
+  POSTGRES_DB: iris_db
+  POSTGRES_SERVER: iris-db
+  POSTGRES_PORT: "5432"
+  DOCKERIZED: "1"
+  CELERY_BROKER: amqp://rabbitmq
+  IRIS_AUTHENTICATION_TYPE: local
+  IRIS_ADM_USERNAME: administrator
+  IRIS_ADM_EMAIL: admin@localhost
+  # nginx
+  IRIS_UPSTREAM_SERVER: iris-app
+  IRIS_UPSTREAM_PORT: "8000"
+  INTERFACE_HTTPS_PORT: "443"
+  SERVER_NAME: iris.local            # your IRIS host name
+  CERT_FILENAME: tls.crt
+  KEY_FILENAME: tls.key
+---
+# ---------------------------------------------------------------- database
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: iris-db
+  namespace: iris
+spec:
+  serviceName: iris-db
+  replicas: 1
+  selector:
+    matchLabels: {app: iris-db}
+  template:
+    metadata:
+      labels: {app: iris-db}
+    spec:
+      containers:
+        - name: db
+          image: ghcr.io/dfir-iris/iriswebapp_db:v2.4.29
+          envFrom:
+            - configMapRef: {name: iris-env}
+            - secretRef: {name: iris-secrets}
+          env:
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports:
+            - {containerPort: 5432}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 2Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: iris-db
+  namespace: iris
+spec:
+  selector: {app: iris-db}
+  ports:
+    - {port: 5432, targetPort: 5432}
+---
+# ---------------------------------------------------------------- message queue (worker jobs)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rabbitmq
+  namespace: iris
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: rabbitmq}
+  template:
+    metadata:
+      labels: {app: rabbitmq}
+    spec:
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:3.13-alpine
+          ports:
+            - {containerPort: 5672}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  namespace: iris
+spec:
+  selector: {app: rabbitmq}
+  ports:
+    - {port: 5672, targetPort: 5672}
+---
+# ---------------------------------------------------------------- web app + worker
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: iris-data
+  namespace: iris
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 2Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: iris-app
+  namespace: iris
+spec:
+  replicas: 1
+  strategy: {type: Recreate}         # one pod at a time on the shared volume
+  selector:
+    matchLabels: {app: iris-app}
+  template:
+    metadata:
+      labels: {app: iris-app}
+    spec:
+      containers:
+        - name: app
+          image: ghcr.io/dfir-iris/iriswebapp_app:v2.4.29
+          command: ["nohup", "./iris-entrypoint.sh", "iriswebapp"]
+          envFrom:
+            - configMapRef: {name: iris-env}
+            - secretRef: {name: iris-secrets}
+          ports:
+            - {containerPort: 8000}
+          volumeMounts: &appvols
+            - {name: data, mountPath: /home/iris/downloads, subPath: downloads}
+            - {name: data, mountPath: /home/iris/user_templates, subPath: user_templates}
+            - {name: data, mountPath: /home/iris/server_data, subPath: server_data}
+          readinessProbe:
+            tcpSocket: {port: 8000}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 768Mi}
+        - name: worker
+          image: ghcr.io/dfir-iris/iriswebapp_app:v2.4.29
+          # as iris-entrypoint.sh iris-worker, but 2 processes instead of one per CPU (memory)
+          command: ["./wait-for-iriswebapp.sh", "localhost:8000",
+                    "celery", "-A", "app.celery", "worker", "-E", "-B", "-l", "INFO", "--concurrency=2"]
+          envFrom:
+            - configMapRef: {name: iris-env}
+            - secretRef: {name: iris-secrets}
+          volumeMounts: *appvols
+          resources:
+            requests: {cpu: 50m, memory: 192Mi}
+            limits: {memory: 512Mi}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: iris-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: iris-app
+  namespace: iris
+spec:
+  selector: {app: iris-app}
+  ports:
+    - {port: 8000, targetPort: 8000}
+---
+# ---------------------------------------------------------------- HTTPS front (nginx)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: iris-web
+  namespace: iris
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: iris-web}
+  template:
+    metadata:
+      labels: {app: iris-web}
+    spec:
+      containers:
+        - name: nginx
+          image: ghcr.io/dfir-iris/iriswebapp_nginx:v2.4.29
+          envFrom:
+            - configMapRef: {name: iris-env}
+          ports:
+            - {containerPort: 443}
+          volumeMounts:
+            - {name: cert, mountPath: /www/certs, readOnly: true}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+      volumes:
+        - name: cert
+          secret: {secretName: iris-web-cert}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: iris-web
+  namespace: iris
+spec:
+  selector: {app: iris-web}
+  ports:
+    - {name: https, port: 443, targetPort: 443}

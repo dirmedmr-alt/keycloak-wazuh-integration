@@ -1,0 +1,4 @@
+#!/bin/sh
+# Wazuh calls /var/ossec/integrations/custom-iris <alert file> <api key> <hook url>:
+# run custom-iris.py next to it with Wazuh's own Python (it has the requests library).
+exec /var/ossec/framework/python/bin/python3 "$(dirname "$0")/custom-iris.py" "$@"

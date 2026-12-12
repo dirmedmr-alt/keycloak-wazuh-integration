@@ -19,7 +19,10 @@ team needs on day one, and every rule in it was tested with real events.
 For the security team: **6 dashboards** (one import file), **email alerts** (level 10+), a **daily
 summary email** with the high alerts attached as CSV, and **scheduled reports** in the dashboard.
 
-Roadmap: incident cases (DFIR-IRIS), automated playbooks (Shuffle).
+**Incident cases**: alerts of level 10+ go to [DFIR-IRIS](https://dfir-iris.org) (open-source incident
+response platform) where the team triages them, groups them into cases and writes the incident report.
+
+Roadmap: automated playbooks (Shuffle).
 
 ## Layout
 | Path | What |
@@ -32,6 +35,8 @@ Roadmap: incident cases (DFIR-IRIS), automated playbooks (Shuffle).
 | `scripts/linux-agent/` | Agent-side setup: ClamAV, YARA, auditd, active-response scripts, and live tests |
 | `dashboards/` | The dashboards (`wazuh-security-pack.ndjson`, built by `build_dashboards.py`), import and report scripts |
 | `k8s/mail/` | SMTP relay for email (Postfix); `lab/` a mail catcher (Mailpit) for tests |
+| `k8s/iris/` | DFIR-IRIS v2.4.29 on Kubernetes (namespace `iris`) and its secrets script |
+| `integrations/iris/` | Wazuh integration that creates IRIS alerts (script + setup) |
 | `daily-summary/` | Daily summary email (CronJob): counts, top detections, latest critical alerts, CSV of high alerts |
 | `scripts/` | Keycloak setup and event generators |
 | `tests/`, `samples/` | `wazuh-logtest` checks with sample events |
@@ -129,6 +134,25 @@ DASHBOARD_PASSWORD=<admin password> dashboards/create-reports.sh
 ```
 Every day at 06:00 UTC: a PDF of the Overview dashboard and a CSV of the high alerts, kept in menu ->
 Explore -> Reporting (this plugin version does not email them; the daily summary email does).
+
+### 8. Incident cases (DFIR-IRIS)
+```bash
+k8s/iris/create-secrets.sh iris.example.com     # random passwords + API key; prints the admin password once
+kubectl apply -k k8s/iris                       # PostgreSQL, RabbitMQ, IRIS app + worker, nginx (HTTPS)
+integrations/iris/setup.sh                      # gives the managers the IRIS API key (secret wazuh-iris)
+kubectl apply -k k8s/wazuh-overlay              # integration script + <integration> in ossec.conf
+kubectl -n iris port-forward svc/iris-web 9443:443   # https://localhost:9443, user administrator
+```
+Each Wazuh alert of level 10+ becomes an IRIS **alert**: title = detection, severity from the level
+(10-11 Medium, 12-13 High, 14+ Critical), the server as asset, the source IP / file hash as IOCs,
+MITRE technique and pack as tags, and the whole Wazuh alert attached. In IRIS: Alerts -> select ->
+**Escalate** into a new case, or merge into an open case; then tasks, timeline, evidence, notes and
+the case report. One attack often gives several identical Wazuh alerts at the same moment: the
+integration sends one IRIS alert per server + rule + file/IP within 2 minutes. Errors of the
+integration: `/var/ossec/logs/integrations.log` on the managers.
+Resources: about 1 GB of memory in total. For production use your own certificate
+(`kubectl -n iris create secret tls iris-web-cert ...`) or an Ingress, and IRIS can log users in
+through OIDC (e.g. Keycloak): see the IRIS documentation.
 
 ## Alerts
 

@@ -1,0 +1,5 @@
+# SMTP relay for Wazuh email alerts (namespace wazuh). Needs the secret wazuh-mail-relay.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - relay.yaml

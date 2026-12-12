@@ -1,0 +1,63 @@
+# SMTP relay for Wazuh email alerts.
+# Wazuh's mail daemon only speaks plain SMTP on port 25, without login or TLS. This Postfix relay
+# accepts mail from the cluster and forwards it to your real mail server WITH login and TLS.
+#
+#   Wazuh managers --SMTP 25--> wazuh-mail-relay --SMTP 587, TLS, login--> your mail server
+#
+# Settings come from the secret wazuh-mail-relay (create it first, see the README):
+#   relayhost               [smtp.example.com]:587   (brackets: no MX lookup)
+#   username / password     the mail account the relay logs in with (empty: no login)
+#   allowed-sender-domains  the domain of <email_from> in the managers' ossec.conf
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wazuh-mail-relay
+  namespace: wazuh
+  labels: {app: wazuh-mail-relay}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: wazuh-mail-relay}
+  template:
+    metadata:
+      labels: {app: wazuh-mail-relay}
+    spec:
+      containers:
+        - name: postfix
+          image: boky/postfix:5.2.1-alpine
+          ports:
+            - {name: smtp, containerPort: 587}
+          env:
+            - name: RELAYHOST
+              valueFrom: {secretKeyRef: {name: wazuh-mail-relay, key: relayhost}}
+            - name: RELAYHOST_USERNAME
+              valueFrom: {secretKeyRef: {name: wazuh-mail-relay, key: username, optional: true}}
+            - name: RELAYHOST_PASSWORD
+              valueFrom: {secretKeyRef: {name: wazuh-mail-relay, key: password, optional: true}}
+            - name: ALLOWED_SENDER_DOMAINS
+              valueFrom: {secretKeyRef: {name: wazuh-mail-relay, key: allowed-sender-domains}}
+            # TLS to the mail server when it offers it (set "encrypt" to require it)
+            - name: POSTFIX_smtp_tls_security_level
+              value: may
+            # Only senders of the allowed domains; no DNS check of the recipient's domain (Wazuh
+            # only writes to the fixed addresses of ossec.conf; the mail server checks them anyway).
+            # (image default + reject_unknown_recipient_domain removed; path as in 5.2.1)
+            - name: POSTFIX_smtpd_recipient_restrictions
+              value: "reject_non_fqdn_recipient, check_sender_access lmdb:/etc/postfix/allowed_senders, reject"
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 256Mi}
+          readinessProbe:
+            tcpSocket: {port: 587}
+            periodSeconds: 10
+---
+# Port 25 for Wazuh (fixed in Wazuh), forwarded to the relay's 587.
+apiVersion: v1
+kind: Service
+metadata:
+  name: wazuh-mail-relay
+  namespace: wazuh
+spec:
+  selector: {app: wazuh-mail-relay}
+  ports:
+    - {name: smtp, port: 25, targetPort: 587}

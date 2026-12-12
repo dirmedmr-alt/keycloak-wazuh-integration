@@ -1,0 +1,40 @@
+# LAB ONLY: Mailpit catches every email (nothing leaves the cluster) and shows it in a web page:
+#   kubectl -n wazuh port-forward svc/mailpit 8025:8025   ->  http://localhost:8025
+# Point the relay at it:
+#   kubectl -n wazuh create secret generic wazuh-mail-relay \
+#     --from-literal=relayhost='[mailpit.wazuh.svc.cluster.local]:1025' \
+#     --from-literal=allowed-sender-domains=example.com
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+  namespace: wazuh
+  labels: {app: mailpit}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: mailpit}
+  template:
+    metadata:
+      labels: {app: mailpit}
+    spec:
+      containers:
+        - name: mailpit
+          image: axllent/mailpit:v1.35.0
+          ports:
+            - {name: smtp, containerPort: 1025}
+            - {name: http, containerPort: 8025}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+  namespace: wazuh
+spec:
+  selector: {app: mailpit}
+  ports:
+    - {name: smtp, port: 1025, targetPort: 1025}
+    - {name: http, port: 8025, targetPort: 8025}

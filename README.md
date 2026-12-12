@@ -16,8 +16,10 @@ team needs on day one, and every rule in it was tested with real events.
 | **Command monitoring** (auditd) | Reverse shells, curl-pipe-shell, programs run from /tmp, log wiping, auditing disabled, web shells, miners, shadow reads, kernel modules | 100750-100780 |
 | **Active response** | Blocks attacking IPs (10 min), quarantines malware files, kills reverse shells | 100800-100807 |
 
-Roadmap: dashboards, email alerts and daily summary, scheduled reports, incident cases
-(DFIR-IRIS), automated playbooks (Shuffle).
+For the security team: **6 dashboards** (one import file), **email alerts** (level 10+), a **daily
+summary email** with the high alerts attached as CSV, and **scheduled reports** in the dashboard.
+
+Roadmap: incident cases (DFIR-IRIS), automated playbooks (Shuffle).
 
 ## Layout
 | Path | What |
@@ -28,6 +30,9 @@ Roadmap: dashboards, email alerts and daily summary, scheduled reports, incident
 | `k8s/keycloak/values-local.yaml` | Keycloak Helm values (codecentric/keycloakx); the "Wazuh: event logging" block is what production needs |
 | `threat-intel/` | Daily CronJob that downloads the feeds and uploads the CDB lists through the Wazuh API |
 | `scripts/linux-agent/` | Agent-side setup: ClamAV, YARA, auditd, active-response scripts, and live tests |
+| `dashboards/` | The dashboards (`wazuh-security-pack.ndjson`, built by `build_dashboards.py`), import and report scripts |
+| `k8s/mail/` | SMTP relay for email (Postfix); `lab/` a mail catcher (Mailpit) for tests |
+| `daily-summary/` | Daily summary email (CronJob): counts, top detections, latest critical alerts, CSV of high alerts |
 | `scripts/` | Keycloak setup and event generators |
 | `tests/`, `samples/` | `wazuh-logtest` checks with sample events |
 
@@ -76,6 +81,54 @@ Keycloak **25 or later** (remote syslog logging appeared in 25.0.0):
 2. Every realm: Realm settings → Events → event listener `jboss-logging`, user events and **admin
    events** ON (`scripts/setup-keycloak.sh` does it with kcadm).
 3. A NetworkPolicy, if any, must allow Keycloak → Wazuh workers UDP 514.
+
+### 5. Dashboards
+```bash
+kubectl -n wazuh port-forward svc/dashboard 8443:443 &
+DASHBOARD_PASSWORD=<admin password> dashboards/import.sh        # or: Dashboards management -> Saved objects -> Import
+```
+Menu -> Dashboards -> "Security Pack - ...":
+
+| Dashboard | For |
+|-----------|-----|
+| Overview | Severity counts, automatic actions, detections over time by pack, servers, top detections, high-alert list. Start here |
+| Keycloak | Logins vs failures, failed users and IPs, failure reasons, realms, admin changes |
+| Linux servers | SSH logins and failures by source, who logged in from where, server detections |
+| Command monitoring | Suspicious commands by type, by server and login uid, full list, the commands people typed |
+| Malware and threat intel | ClamAV / YARA / hash detections with the file, listed IPs seen and their targets |
+| Active response | Blocked / released IPs, quarantined files, killed processes, failed actions |
+
+Every list is a saved search: click a row for the whole alert. To change a dashboard, edit
+`build_dashboards.py`, run it, and import again (same ids: it overwrites).
+
+### 6. Email alerts and daily summary
+Wazuh sends email only over plain SMTP (port 25, no login, no TLS); the relay in `k8s/mail` takes it
+and logs in to your mail server.
+```bash
+kubectl -n wazuh create secret generic wazuh-mail-relay \
+  --from-literal=relayhost='[smtp.example.com]:587' \
+  --from-literal=username=<mail account> --from-literal=password=<password> \
+  --from-literal=allowed-sender-domains=example.com
+kubectl apply -k k8s/mail
+kubectl apply -k daily-summary
+```
+- **Alerts**: managers' `ossec.conf` `<global>`: `email_notification yes`, `smtp_server`
+  `wazuh-mail-relay.wazuh.svc.cluster.local`, `email_from`, `email_to`; `<alerts>`
+  `email_alert_level 10`. Above `email_maxperhour` (30) alerts are grouped into one email.
+- **Daily summary** (CronJob `wazuh-daily-summary`, 06:00): set `MAIL_FROM`, `MAIL_TO`, `DASHBOARD_URL`
+  in `daily-summary/k8s/cronjob.yaml`. Run it now:
+  `kubectl -n wazuh create job --from=cronjob/wazuh-daily-summary summary-now`.
+  (It replaces Wazuh's `<reports>`, whose report daemon finds no alerts in 4.14.)
+- Test without a mail server: `kubectl apply -f k8s/mail/lab/mailpit.yaml`, point the relay at
+  `[mailpit.wazuh.svc.cluster.local]:1025`, read the mail at http://localhost:8025
+  (`kubectl -n wazuh port-forward svc/mailpit 8025:8025`).
+
+### 7. Scheduled reports
+```bash
+DASHBOARD_PASSWORD=<admin password> dashboards/create-reports.sh
+```
+Every day at 06:00 UTC: a PDF of the Overview dashboard and a CSV of the high alerts, kept in menu ->
+Explore -> Reporting (this plugin version does not email them; the daily summary email does).
 
 ## Alerts
 
@@ -132,6 +185,9 @@ Keycloak **25 or later** (remote syslog logging appeared in 25.0.0):
 | 100720 | 12 | ClamAV found malware |
 | 100730 | 12 | YARA rule matched a new file in /tmp, /var/tmp, /dev/shm |
 | 100732 | 5 | YARA scanning not possible on the agent |
+
+Also in the malware pack: 100722 (level 2, no alert) keeps on-access scan warnings about files that
+were already gone (short-lived temporary files) out of the alerts.
 
 ### Command monitoring (auditd)
 Ordinary commands are stored at level 2 (no alert); commands typed in a terminal at level 3.

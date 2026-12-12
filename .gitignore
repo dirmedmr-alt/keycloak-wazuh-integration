@@ -4,3 +4,4 @@ k8s/wazuh-kubernetes/wazuh/certs/**/*.srl
 
 # macOS
 .DS_Store
+__pycache__/

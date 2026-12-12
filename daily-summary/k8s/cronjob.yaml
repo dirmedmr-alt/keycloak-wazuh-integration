@@ -1,0 +1,45 @@
+# Daily security summary email (daily-summary/daily_summary.py), every day at 06:00 (cluster time).
+# Needs: the SMTP relay (k8s/mail), the secret indexer-cred (username/password of an indexer user
+# that can read wazuh-alerts-*; a read-only user is better than admin in production).
+# Run it now:  kubectl -n wazuh create job --from=cronjob/wazuh-daily-summary summary-now
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: wazuh-daily-summary
+  namespace: wazuh
+spec:
+  schedule: "0 6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: summary
+              image: python:3.12-alpine
+              command: ["python3", "/app/daily_summary.py"]
+              env:
+                - {name: INDEXER_URL, value: "https://indexer.wazuh.svc:9200"}
+                - name: INDEXER_USER
+                  valueFrom: {secretKeyRef: {name: indexer-cred, key: username}}
+                - name: INDEXER_PASSWORD
+                  valueFrom: {secretKeyRef: {name: indexer-cred, key: password}}
+                - {name: SMTP_HOST, value: "wazuh-mail-relay.wazuh.svc.cluster.local"}
+                - {name: MAIL_FROM, value: "wazuh@example.com"}            # set yours
+                - {name: MAIL_TO, value: "security-team@example.com"}      # set yours (comma-separated)
+                - {name: DASHBOARD_URL, value: ""}                         # e.g. https://wazuh.example.com
+                - {name: MIN_LEVEL, value: "7"}
+                - {name: HOURS, value: "24"}
+                - {name: CSV_LEVEL, value: "10"}                           # alerts attached as CSV
+              volumeMounts:
+                - {name: app, mountPath: /app}
+              resources:
+                requests: {cpu: 20m, memory: 32Mi}
+                limits: {memory: 128Mi}
+          volumes:
+            - name: app
+              configMap: {name: wazuh-daily-summary}

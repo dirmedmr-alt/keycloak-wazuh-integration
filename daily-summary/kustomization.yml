@@ -1,0 +1,10 @@
+# Daily security summary email: ConfigMap with the script + CronJob (namespace wazuh)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: wazuh
+resources:
+  - k8s/cronjob.yaml
+configMapGenerator:
+  - name: wazuh-daily-summary
+    files:
+      - daily_summary.py

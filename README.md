@@ -42,6 +42,32 @@ malware, reverse shells and logins from threat-intel IPs open an IRIS case with 
 | `scripts/` | Keycloak setup and event generators |
 | `tests/`, `samples/` | `wazuh-logtest` checks with sample events; `validate-rules.sh` / `validate-config.sh` check rules and manager configurations before deploying |
 
+## Configuration: what to set and where
+
+The repository works as-is in the local lab. For your own environment, set these values before
+installing. `master.conf` and `worker.conf` are in `k8s/wazuh-overlay/`: change **both** the same way.
+
+| Setting | Where | Default / example |
+|---|---|---|
+| Namespace of Wazuh | `namespace:` in each `kustomization.yml`; addresses `*.wazuh.svc` in `threat-intel/k8s/cronjob.yaml`, `daily-summary/k8s/cronjob.yaml`, `master.conf` / `worker.conf`; `NAMESPACE=` for `integrations/iris/*.sh` | `wazuh` |
+| **Never-block list** (automatic IP blocking skips these: admins, VPN, monitoring, jump hosts) | `<white_list>` lines in `<global>` of `master.conf` / `worker.conf` | lab value `192.168.200.1`: replace |
+| Where Keycloak syslog may come from | `<allowed-ips>` in the `<remote>` block of `worker.conf` | private ranges; narrow to your pod CIDR |
+| Your own malicious IPs / hashes | `threat-intel/lists/local-ip.txt`, `local-sha256.txt` | lab test entries: replace |
+| abuse.ch key (optional, more threat feeds) | secret `wazuh-ti-feeds`, key `abusech-auth-key` (section 2) | none |
+| Mail server, account, password | secret `wazuh-mail-relay` (section 6) | — |
+| Alert e-mail sender / recipients | `<email_from>`, `<email_to>` in `<global>` of `master.conf` / `worker.conf` | `example.com` |
+| Alert level that sends e-mail | `<email_alert_level>` in `<alerts>` | 10 |
+| Daily summary sender, recipients, dashboard link | `MAIL_FROM`, `MAIL_TO`, `DASHBOARD_URL` in `daily-summary/k8s/cronjob.yaml` | `example.com` |
+| Web server account watched for web shells | the `euid=33` lines of `scripts/linux-agent/audit/wazuh.rules` | `www-data` (33) |
+| IRIS host name | `SERVER_NAME` in `k8s/iris/iris.yaml`; argument of `k8s/iris/create-secrets.sh` | `iris.local` |
+| IRIS certificate | secret `iris-web-cert` in namespace `iris` (self-signed by `create-secrets.sh`) | self-signed |
+| IRIS storage | `storageClassName` on the two volumes of `k8s/iris/iris.yaml` (none = cluster default) | cluster default |
+| Alert level sent to IRIS | `<level>` of the `<integration>` block in `master.conf` / `worker.conf` | 10 |
+| VirusTotal key (optional, playbooks) | secret `wazuh-virustotal`: `bash integrations/iris/set-virustotal-key.sh` | none |
+| Passwords of the lab | `k8s/wazuh-kubernetes/` secrets (dashboard `admin` / `SecretPassword` …), `k8s/keycloak/values-local.yaml` | change all of them |
+
+Keys and passwords go only into Kubernetes secrets (the commands above), never into these files.
+
 ## Install
 
 ### 1. Wazuh (managers)

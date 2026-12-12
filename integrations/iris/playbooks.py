@@ -1,7 +1,8 @@
 """Automated playbooks, run by custom-iris.py right after a Wazuh alert became an IRIS alert.
 
-  hash reputation   malware alerts: SHA-256 of the file (from the alert, or from the manager's
-                    file-integrity database) -> VirusTotal verdict in the IRIS alert note and tags
+  hash reputation   malware alerts: SHA-256 of the file (from the alert - the quarantine alert 100800
+                    always has it -, or from the manager's file-integrity database) -> VirusTotal
+                    verdict in the IRIS alert note and tags
   IP reputation     alerts with a public source IP -> VirusTotal verdict, country, network owner
   malware case      known-malware hash (100710), or VirusTotal >= VT_CASE_THRESHOLD engines
                     -> IRIS case with the analyst checklist below
@@ -145,10 +146,10 @@ def vt_text(kind, value, r):
 # ---------------------------------------------------------------- helpers
 def file_sha256(a):
     """SHA-256 from the alert, else from the manager's file-integrity database (wazuh-db)."""
-    sha = a.get("syscheck", {}).get("sha256_after")
-    if sha:
-        return sha
     d = a.get("data", {})
+    sha = a.get("syscheck", {}).get("sha256_after") or d.get("ar", {}).get("sha256")
+    if sha and sha != "-":
+        return sha
     path = d.get("url") or d.get("yara", {}).get("file") or d.get("ar", {}).get("file")
     agent = a.get("agent", {}).get("id")
     if not (path and agent) or "'" in path:
@@ -176,7 +177,7 @@ def which_case(a, vt_hash):
         return "reverse_shell", "Reverse shell"
     if rid in ("100701", "100704"):
         return "login", "Login from a threat-intel IP"
-    if "malware" in groups and rid != "100800" and (
+    if "malware" in groups and (
             rid == "100710" or (vt_hash and vt_hash.get("malicious", 0) >= VT_CASE_THRESHOLD)):
         return "malware", "Malware"
     return None, None
@@ -208,7 +209,7 @@ def run(a, iris, alert_id):
     notes, tags = [], []
 
     vt_hash = None
-    if "malware" in rule.get("groups", []) and str(rule.get("id")) != "100800":
+    if "malware" in rule.get("groups", []):
         sha = file_sha256(a)
         if sha:
             vt_hash = vt("hash", sha)
@@ -235,7 +236,8 @@ def run(a, iris, alert_id):
     d_path = (a.get("syscheck", {}).get("path") or d.get("url") or d.get("yara", {}).get("file") or "")
     if not new_case(f"{agent}|{kind}|{d_path if kind == 'malware' else d.get('srcip', '')}"):
         return                                     # same incident: its case is already open
-    title = f"{label} on {agent}: {rule.get('description', '')}"[:200]
+    what = d_path if kind == "malware" and d_path else rule.get("description", "")
+    title = f"{label} on {agent}: {what}"[:200]
     note = (f"Opened automatically by the Wazuh playbook '{label}' "
             f"(Wazuh rule {rule.get('id')}, level {rule.get('level')}).\n\n" + "\n".join(notes))
     try:

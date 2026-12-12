@@ -161,13 +161,14 @@ They run right after an alert reaches IRIS (`integrations/iris/playbooks.py`):
 
 | Playbook | When | Does |
 |----------|------|------|
-| Hash reputation | Malware alerts | SHA-256 of the file (alert or the manager's file-integrity database) -> VirusTotal verdict in the IRIS alert note and tags |
+| Hash reputation | Malware alerts | SHA-256 of the file (from the alert: the quarantine alert always has it; or the manager's file-integrity database) -> VirusTotal verdict in the IRIS alert note and tags |
 | IP reputation | Alerts with a public source IP | VirusTotal verdict, country, network owner |
 | Malware case | Known-malware hash (100710), or 5+ VirusTotal engines | IRIS case: contain, find how it arrived, hunt on other servers, persistence, close |
 | Reverse-shell case | Every reverse shell | IRIS case: check the kill, how it started, the user's sessions, persistence, contain |
 | Suspicious-login case | Login succeeded from a threat-intel IP (100701, 100704) | IRIS case: confirm with the owner, review the session, contain |
 
-One case per server + type + file / IP within 10 minutes. VirusTotal (optional, free key; only
+One case per server + type + file / IP within 10 minutes. Store the VirusTotal key with
+`bash integrations/iris/set-virustotal-key.sh` (asks for it without showing it), or by hand. VirusTotal (optional, free key; only
 hashes and public IPs are sent, never files; answers cached 24 h for the free quota of 4/min):
 ```bash
 printf 'VirusTotal API key: '; read -rs VTKEY; echo        # works in bash and zsh; nothing shown
